@@ -4,6 +4,7 @@
 
 import { syncKVCache } from '../admin/sync.js';
 import { PUBLIC_IMAGE_FROM, PUBLIC_IMAGE_WHERE } from '../lib/visibility.js';
+import { artistLinks } from '../lib/artist-links.js';
 
 async function getRandomImage(env, corsHeaders) {
   try {
@@ -106,7 +107,9 @@ async function getRandomImage(env, corsHeaders) {
         a.website_url AS artist_website,
         a.twitter_handle AS artist_twitter,
         a.instagram_handle AS artist_instagram,
-        a.verified AS artist_verified
+        a.verified AS artist_verified,
+        a.website_url, a.vgen_handle, a.twitter_handle, a.instagram_handle,
+        a.pixiv_id, a.deviantart_username, a.other_links
       FROM image_tags it
       JOIN tags t ON it.tag_id = t.id
       JOIN tag_categories tc ON t.category_id = tc.id
@@ -119,7 +122,16 @@ async function getRandomImage(env, corsHeaders) {
     `).bind(result.id).all();
 
     // Build creators array with all creator information
-    result.creators = creatorsFromTags.results || [];
+    // `links` is the ready-made list of credit links (src/lib/artist-links.js);
+    // the raw profile columns used to build it are not sent
+    const RAW_LINK_FIELDS = ['website_url', 'vgen_handle', 'twitter_handle', 'instagram_handle',
+      'pixiv_id', 'deviantart_username', 'other_links'];
+    result.creators = (creatorsFromTags.results || []).map((creator) => {
+      const links = artistLinks(creator);
+      const out = { ...creator, links };
+      for (const field of RAW_LINK_FIELDS) delete out[field];
+      return out;
+    });
 
     // For backwards compatibility, also set single artist fields from first creator
     if (result.creators.length > 0 && (!result.artist_id || !result.artist_name)) {
