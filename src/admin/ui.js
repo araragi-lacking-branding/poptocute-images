@@ -1402,6 +1402,8 @@ export function generateAdminUI(activeView = 'images') {
 
           const position = matches.findIndex(image => image.id === currentImageId);
           let summary = \`\${matches.length} of \${allImages.length} images\`;
+          // The list API returns at most 1000 rows; say so rather than miscount
+          if (allImages.length >= 1000) summary += ' (only the newest 1000 are loaded)';
           if (position >= 0) summary += \` · viewing \${position + 1} of \${matches.length}\`;
           if (matches.length > shown.length) summary += \` · showing the newest \${shown.length}, search to narrow\`;
           count.textContent = (finderNotice ? finderNotice + ' · ' : '') + summary;

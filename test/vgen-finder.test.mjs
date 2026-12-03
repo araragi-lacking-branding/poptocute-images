@@ -117,6 +117,18 @@ test('admin can save a VGen handle; the profile reports the public links and pro
   assert.deepEqual(artist.link_problems.map((p) => p.field), ['twitter_handle']);
 });
 
+test('a malformed other_links value does not lock the artist editor', async () => {
+  const env = makeEnv({ bypass: true });
+  env.DB.raw.exec("UPDATE artists SET other_links = '{not json' WHERE id = 1");
+  const res = await call(env, '/api/admin/artists/1');
+  assert.equal(res.status, 200);
+  const data = await json(res);
+  const artist = data.artist || data;
+  assert.deepEqual(artist.other_links, []);
+  assert.equal(artist.links.length, 3);
+  assert.equal((await call(env, '/api/admin/artists')).status, 200);
+});
+
 test('admin can create an artist with a VGen handle', async () => {
   const env = makeEnv({ bypass: true });
   const res = await call(env, '/api/admin/artists', {

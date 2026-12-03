@@ -3,6 +3,18 @@
 
 import { describeArtistLinks } from '../lib/artist-links.js';
 
+// other_links is JSON text; a malformed value reads as no links instead of
+// breaking the profile editor (which is where it would be fixed)
+function parseOtherLinks(raw) {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Normalize text for consistent storage and comparison
  * Prevents duplicates from whitespace, special dashes, and other variations
@@ -88,7 +100,7 @@ export async function getAllArtists(env, options = {}) {
   // Parse other_links JSON if present
   return result.results.map(artist => ({
     ...artist,
-    other_links: artist.other_links ? JSON.parse(artist.other_links) : []
+    other_links: parseOtherLinks(artist.other_links)
   }));
 }
 
@@ -127,7 +139,7 @@ export async function getArtistById(env, artistId) {
 
   return {
     ...result,
-    other_links: result.other_links ? JSON.parse(result.other_links) : [],
+    other_links: parseOtherLinks(result.other_links),
     tags: tags.results || [],
     links,
     link_problems: problems
@@ -157,7 +169,7 @@ export async function getArtistByName(env, name) {
   
   return {
     ...match,
-    other_links: match.other_links ? JSON.parse(match.other_links) : []
+    other_links: parseOtherLinks(match.other_links)
   };
 }
 
