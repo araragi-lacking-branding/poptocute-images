@@ -236,6 +236,36 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /api/admin/images:
+    get:
+      tags:
+        - admin
+      summary: List every image for the admin image finder
+      description: >
+        All images, hidden and deleted ones included, newest first. Each row carries
+        what the finder in /admin/images searches: file names, title, credited artist,
+        file hash and every tag name (creator tags included). Behind Cloudflare Access.
+      operationId: listAdminImages
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 1000
+            maximum: 1000
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        '200':
+          description: Images, newest first
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminImageList'
+
   /api/admin/images/{id}:
     get:
       tags:
@@ -817,6 +847,97 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/Tag'
+            creators:
+              type: array
+              description: Active artists linked to the image's creator tags
+              items:
+                type: object
+                properties:
+                  artist_id:
+                    type: integer
+                  artist_name:
+                    type: string
+                  artist_display_name:
+                    type: string
+                    nullable: true
+                  artist_verified:
+                    type: integer
+                  links:
+                    type: array
+                    description: >
+                      Ready-made credit links (website, VGen, X, Pixiv, Instagram,
+                      DeviantArt, other links), built by src/lib/artist-links.js.
+                      Always http(s).
+                    items:
+                      $ref: '#/components/schemas/CreditLink'
+
+    CreditLink:
+      type: object
+      properties:
+        key:
+          type: string
+          enum: [website, vgen, x, pixiv, instagram, deviantart, other]
+        label:
+          type: string
+          example: VGen
+        url:
+          type: string
+          format: uri
+          example: https://vgen.co/ExampleArtist
+      required: [key, label, url]
+
+    AdminImageList:
+      type: object
+      properties:
+        images:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+              filename:
+                type: string
+              original_filename:
+                type: string
+                nullable: true
+              title:
+                type: string
+                nullable: true
+              alt_text:
+                type: string
+                nullable: true
+              status:
+                type: string
+                enum: [active, hidden, pending, deleted]
+              created_at:
+                type: string
+              file_hash:
+                type: string
+                nullable: true
+              credit_name:
+                type: string
+                nullable: true
+              artist_id:
+                type: integer
+                nullable: true
+              artist_name:
+                type: string
+                nullable: true
+              artist_display_name:
+                type: string
+                nullable: true
+              tags:
+                type: array
+                description: Display names of all the image's tags
+                items:
+                  type: string
+        count:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
 
     ImageDetails:
       allOf:
