@@ -17,17 +17,20 @@ Stores artist profile information.
 | display_name | TEXT | Display name (optional, falls back to name) |
 | bio | TEXT | Artist biography/description |
 | avatar_url | TEXT | URL to artist's avatar image |
-| website_url | TEXT | Artist's personal website |
-| twitter_handle | TEXT | Twitter username (without @) |
-| instagram_handle | TEXT | Instagram username (without @) |
-| pixiv_id | TEXT | Pixiv user ID |
-| deviantart_username | TEXT | DeviantArt username |
+| website_url | TEXT | Artist's personal website (full http(s) link) |
+| vgen_handle | TEXT | VGen (commissions) handle or vgen.co link (migration 0007) |
+| twitter_handle | TEXT | X/Twitter handle or x.com/twitter.com link |
+| instagram_handle | TEXT | Instagram handle or instagram.com link |
+| pixiv_id | TEXT | Pixiv numeric user ID or pixiv.net link |
+| deviantart_username | TEXT | DeviantArt username or deviantart.com link |
 | other_links | TEXT | JSON array of additional links |
 | verified | BOOLEAN | Whether the artist is verified |
 | featured | BOOLEAN | Whether to feature the artist |
 | created_at | TEXT | Creation timestamp |
 | updated_at | TEXT | Last update timestamp |
 | notes | TEXT | Internal admin notes |
+
+The social fields accept a handle or a full profile link. `src/lib/artist-links.js` turns them into the public credit links (`links` in `/api/random` creators and `/api/artists`): only http(s) links, and a link to a different site than its field is left out. The admin profile editor shows the resulting links under "Shown on the site", with a warning for any field that was left out.
 
 #### `artist_tags`
 Junction table linking artists to creator tags.

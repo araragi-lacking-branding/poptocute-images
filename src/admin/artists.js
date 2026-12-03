@@ -1,6 +1,20 @@
 // src/admin/artists.js
 // Artist profile management operations
 
+import { describeArtistLinks } from '../lib/artist-links.js';
+
+// other_links is JSON text; a malformed value reads as no links instead of
+// breaking the profile editor (which is where it would be fixed)
+function parseOtherLinks(raw) {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Normalize text for consistent storage and comparison
  * Prevents duplicates from whitespace, special dashes, and other variations
@@ -41,6 +55,7 @@ export async function getAllArtists(env, options = {}) {
       a.instagram_handle,
       a.pixiv_id,
       a.deviantart_username,
+      a.vgen_handle,
       a.other_links,
       a.verified,
       a.featured,
@@ -85,7 +100,7 @@ export async function getAllArtists(env, options = {}) {
   // Parse other_links JSON if present
   return result.results.map(artist => ({
     ...artist,
-    other_links: artist.other_links ? JSON.parse(artist.other_links) : []
+    other_links: parseOtherLinks(artist.other_links)
   }));
 }
 
@@ -118,10 +133,16 @@ export async function getArtistById(env, artistId) {
     WHERE at.artist_id = ?
   `).bind(artistId).all();
   
+  // The links the public site will show for this profile, and any field that
+  // can't become one (so the editor can say why a link is missing)
+  const { links, problems } = describeArtistLinks(result);
+
   return {
     ...result,
-    other_links: result.other_links ? JSON.parse(result.other_links) : [],
-    tags: tags.results || []
+    other_links: parseOtherLinks(result.other_links),
+    tags: tags.results || [],
+    links,
+    link_problems: problems
   };
 }
 
@@ -148,7 +169,7 @@ export async function getArtistByName(env, name) {
   
   return {
     ...match,
-    other_links: match.other_links ? JSON.parse(match.other_links) : []
+    other_links: parseOtherLinks(match.other_links)
   };
 }
 
@@ -169,6 +190,7 @@ export async function createArtist(env, artistData) {
     instagram_handle,
     pixiv_id,
     deviantart_username,
+    vgen_handle,
     other_links = [],
     verified = false,
     featured = false,
@@ -194,9 +216,9 @@ export async function createArtist(env, artistData) {
   const result = await env.DB.prepare(`
     INSERT INTO artists (
       name, display_name, bio, avatar_url, website_url,
-      twitter_handle, instagram_handle, pixiv_id, deviantart_username,
+      twitter_handle, instagram_handle, pixiv_id, deviantart_username, vgen_handle,
       other_links, verified, featured, notes, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
   `).bind(
     cleanedName,  // Store the cleaned name (preserves underscores, hyphens, etc.)
     display_name || null,
@@ -207,6 +229,7 @@ export async function createArtist(env, artistData) {
     instagram_handle || null,
     pixiv_id || null,
     deviantart_username || null,
+    vgen_handle || null,
     JSON.stringify(other_links),
     verified ? 1 : 0,
     featured ? 1 : 0,
@@ -290,7 +313,7 @@ export async function updateArtist(env, artistId, updates) {
   const allowedFields = [
     'name', 'display_name', 'bio', 'avatar_url', 'website_url',
     'twitter_handle', 'instagram_handle', 'pixiv_id', 'deviantart_username',
-    'other_links', 'verified', 'featured', 'notes'
+    'vgen_handle', 'other_links', 'verified', 'featured', 'notes'
   ];
   
   const updateFields = [];

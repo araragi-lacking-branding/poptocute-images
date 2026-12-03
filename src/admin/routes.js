@@ -308,26 +308,42 @@ async function getAllImagesAdmin(env, url, corsHeaders) {
 
   try {
     const results = await env.DB.prepare(`
-      SELECT 
+      SELECT
         i.id,
         i.filename,
+        i.original_filename,
+        i.title,
         i.alt_text,
         i.status,
         i.created_at,
+        i.file_hash,
         c.name AS credit_name,
         c.artist_id,
         a.name AS artist_name,
         a.display_name AS artist_display_name,
-        a.verified AS artist_verified
+        a.verified AS artist_verified,
+        (
+          SELECT group_concat(COALESCE(t.display_name, t.name), char(31))
+          FROM image_tags it
+          JOIN tags t ON t.id = it.tag_id
+          WHERE it.image_id = i.id
+        ) AS tag_names
       FROM images i
       LEFT JOIN credits c ON i.credit_id = c.id
       LEFT JOIN artists a ON c.artist_id = a.id
-      ORDER BY i.created_at DESC
+      ORDER BY i.created_at DESC, i.id DESC
       LIMIT ? OFFSET ?
     `).bind(limit, offset).all();
 
+    // Every tag (creator tags included) as a list, so the image finder in the
+    // admin page can search by tag or artist name
+    const images = results.results.map(({ tag_names, ...image }) => ({
+      ...image,
+      tags: tag_names ? tag_names.split('\u001f') : []
+    }));
+
     return new Response(JSON.stringify({
-      images: results.results,
+      images,
       count: results.results.length,
       limit,
       offset

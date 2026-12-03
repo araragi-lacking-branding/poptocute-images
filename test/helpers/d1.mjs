@@ -61,7 +61,8 @@ export function createD1({ files = [] } = {}) {
   };
 }
 
-// Production's schema: schema.sql plus the hand-applied status columns and 0001-0004
+// Production's schema: schema.sql plus the hand-applied status columns, 0001-0004
+// and 0007 (artists.vgen_handle). 0005 (blog) is added by the tests that need it.
 export const PROD_SCHEMA = [
   'schema.sql',
   'scripts/archive/migration/add-status-fields.sql',
@@ -69,4 +70,5 @@ export const PROD_SCHEMA = [
   'migrations/0002_add_permissions_field.sql',
   'migrations/0003_add_comprehensive_metadata.sql',
   'migrations/0004_add_performance_indexes.sql',
+  'migrations/0007_add_artist_vgen.sql',
 ];

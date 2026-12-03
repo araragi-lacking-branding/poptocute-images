@@ -6,6 +6,7 @@ import { verifyAccessRequest } from './lib/access.js';
 import { handleBlogRequest } from './blog/pages.js';
 import { isCrossSiteWrite, withAdminHeaders } from './lib/request-guards.js';
 import { escapeHtml } from './lib/html.js';
+import { artistLinks } from './lib/artist-links.js';
 import { BODY_TEXT_CSS, fontHead } from './lib/fonts.js';
 import { PUBLIC_IMAGE_FROM, PUBLIC_IMAGE_WHERE, isImageKey, isImagePublic } from './lib/visibility.js';
 
@@ -380,6 +381,14 @@ async function getStats(env, corsHeaders) {
 // PUBLIC ARTIST API HANDLERS
 // ============================================
 
+// Public artist rows carry `links`, the credit links built by src/lib/artist-links.js
+// (other_links is only read to build them)
+function withLinks(artist) {
+  const out = { ...artist, links: artistLinks(artist) };
+  delete out.other_links;
+  return out;
+}
+
 async function getPublicArtists(env, searchParams, corsHeaders) {
   try {
     const featured = searchParams.get('featured');
@@ -397,6 +406,8 @@ async function getPublicArtists(env, searchParams, corsHeaders) {
         a.instagram_handle,
         a.pixiv_id,
         a.deviantart_username,
+        a.vgen_handle,
+        a.other_links,
         a.verified,
         a.featured,
         COUNT(DISTINCT i.id) AS images_count
@@ -422,7 +433,7 @@ async function getPublicArtists(env, searchParams, corsHeaders) {
     const result = await env.DB.prepare(query).bind(...params).all();
 
     return new Response(JSON.stringify({
-      artists: result.results,
+      artists: result.results.map(withLinks),
       count: result.results.length,
       limit,
       offset
@@ -456,6 +467,8 @@ async function getPublicArtist(env, artistId, corsHeaders) {
         a.instagram_handle,
         a.pixiv_id,
         a.deviantart_username,
+        a.vgen_handle,
+        a.other_links,
         a.verified,
         a.featured,
         COUNT(DISTINCT c.id) AS credits_count,
@@ -497,7 +510,7 @@ async function getPublicArtist(env, artistId, corsHeaders) {
     `).bind(artistId).all();
 
     return new Response(JSON.stringify({
-      ...artist,
+      ...withLinks(artist),
       creator_tags: tags.results,
       sample_images: images.results
     }), {
@@ -979,21 +992,11 @@ async function serveMainPage(env) {
           font-style: italic;
         }
 
-        .disclaimer {
-          font-size: 0.85rem;
-          color: #888;
-          text-align: center;
-          max-width: 600px;
-          line-height: 1.4;
-          margin: 0.75rem auto 0;
-          opacity: 0.8;
-        }
-
         .footer-link {
           font-size: 0.75rem;
           color: #999;
           text-align: center;
-          margin: 0.5rem auto 0;
+          margin: 0.75rem auto 0;
         }
 
         .footer-link a {
@@ -1148,12 +1151,9 @@ async function serveMainPage(env) {
           </div>
         </div>
 
-        <div class="disclaimer">
-          This website displays images that do not belong to us. We are working on adding proper attribution and reporting features.
-        </div>
-
         <div class="footer-link">
           <a href="/blog">blog</a> ·
+          <a href="mailto:lambda@cutetopop.com">contact</a> ·
           <a href="https://github.com/araragi-lacking-branding/poptocute-images" target="_blank" rel="noopener noreferrer">GitHub</a>
         </div>
       </div>
@@ -1192,6 +1192,14 @@ async function serveMainPage(env) {
           } catch (e) {
             return null;
           }
+        }
+
+        // A creator's credit links as <a> tags. The server sends them ready-made
+        // (src/lib/artist-links.js); they are still checked and escaped here.
+        function creatorLinksHtml(creator) {
+          return (creator.links || [])
+            .filter(link => safeUrl(link.url))
+            .map(link => \`<a href="\${escapeHtml(safeUrl(link.url))}" target="_blank" rel="noopener noreferrer">\${escapeHtml(link.label)}</a>\`);
         }
 
         // Format file size
@@ -1543,27 +1551,8 @@ async function serveMainPage(env) {
               // Show creator name (no hyperlink)
               artistName.innerHTML = escapeHtml(displayName);
 
-              // Build profile links
-              const profileLinks = [];
-              
-              if (safeUrl(creator.artist_website)) {
-                profileLinks.push(\`<a href="\${escapeHtml(safeUrl(creator.artist_website))}" target="_blank" rel="noopener noreferrer">Website</a>\`);
-              }
-              
-              if (creator.artist_twitter) {
-                profileLinks.push(\`<a href="https://twitter.com/\${escapeHtml(encodeURIComponent(creator.artist_twitter))}" target="_blank" rel="noopener noreferrer">Twitter</a>\`);
-              }
-              
-              if (creator.artist_instagram) {
-                profileLinks.push(\`<a href="https://instagram.com/\${escapeHtml(encodeURIComponent(creator.artist_instagram))}" target="_blank" rel="noopener noreferrer">Instagram</a>\`);
-              }
-              
-              // Display profile links if available
-              if (profileLinks.length > 0) {
-                artistSocial.innerHTML = profileLinks.join(' · ');
-              } else {
-                artistSocial.innerHTML = '';
-              }
+              // Profile links (website, VGen, socials), built by the server
+              artistSocial.innerHTML = creatorLinksHtml(creator).join(' · ');
             } else {
               // Multiple creators - show names, with expandable profile info
               const creatorNames = creators.map(c => escapeHtml(c.artist_display_name || c.artist_name)).join(', ');
@@ -1572,18 +1561,8 @@ async function serveMainPage(env) {
               // Build expandable profile section - show ALL creators, even without links
               const profileSections = creators.map(creator => {
                 const displayName = escapeHtml(creator.artist_display_name || creator.artist_name);
-                const links = [];
-                
-                if (safeUrl(creator.artist_website)) {
-                  links.push(\`<a href="\${escapeHtml(safeUrl(creator.artist_website))}" target="_blank" rel="noopener noreferrer">Website</a>\`);
-                }
-                if (creator.artist_twitter) {
-                  links.push(\`<a href="https://twitter.com/\${escapeHtml(encodeURIComponent(creator.artist_twitter))}" target="_blank" rel="noopener noreferrer">Twitter</a>\`);
-                }
-                if (creator.artist_instagram) {
-                  links.push(\`<a href="https://instagram.com/\${escapeHtml(encodeURIComponent(creator.artist_instagram))}" target="_blank" rel="noopener noreferrer">Instagram</a>\`);
-                }
-                
+                const links = creatorLinksHtml(creator);
+
                 if (links.length > 0) {
                   return \`<span class="creator-profile"><strong>\${displayName}</strong>: \${links.join(' · ')}</span>\`;
                 } else {

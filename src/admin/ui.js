@@ -766,6 +766,107 @@ export function generateAdminUI(activeView = 'images') {
         .empty-state p {
           font-size: 14px;
         }
+        /* Image finder: search every image (hidden and deleted too) and open one */
+        .image-finder {
+          background: white;
+          padding: 16px 20px;
+          border-radius: 8px;
+          box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+          margin-bottom: 20px;
+        }
+
+        .finder-bar {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 10px;
+          margin-bottom: 12px;
+        }
+
+        .finder-bar input[type="search"] {
+          flex: 1 1 320px;
+          padding: 10px 12px;
+          border: 1px solid #ddd;
+          border-radius: 6px;
+          font-size: 14px;
+        }
+
+        .finder-count {
+          font-size: 13px;
+          color: #666;
+        }
+
+        .finder-results {
+          display: flex;
+          gap: 10px;
+          overflow-x: auto;
+          padding-bottom: 6px;
+        }
+
+        .finder-card {
+          flex: 0 0 120px;
+          width: 120px;
+          min-width: 0; /* long names ellipsize instead of widening the card */
+          border: 2px solid transparent;
+          border-radius: 6px;
+          background: #fafafa;
+          padding: 4px;
+          cursor: pointer;
+          text-align: left;
+          font: inherit;
+          color: inherit;
+        }
+
+        .finder-card:hover { border-color: #ccc; }
+        .finder-card.current { border-color: #4ecdc4; background: #effaf9; }
+
+        .finder-card img {
+          width: 100%;
+          height: 90px;
+          object-fit: cover;
+          border-radius: 4px;
+          background: #eee;
+          display: block;
+        }
+
+        .finder-card .finder-id { font-size: 12px; font-weight: 600; margin-top: 4px; }
+
+        .finder-card .finder-name {
+          font-size: 11px;
+          color: #666;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+
+        .finder-badge {
+          display: inline-block;
+          font-size: 10px;
+          padding: 1px 5px;
+          border-radius: 8px;
+          margin-left: 4px;
+          background: #eee;
+          color: #555;
+          font-weight: 600;
+        }
+
+        .finder-badge.new { background: #4ecdc4; color: white; }
+        .finder-badge.hidden { background: #ffe9a8; color: #6b5200; }
+        .finder-badge.deleted { background: #ffd6d6; color: #8a1c1c; }
+
+        .finder-empty { font-size: 13px; color: #888; padding: 8px 0; }
+
+        /* What an artist profile shows on the public site */
+        .public-links {
+          background: #f7f7f7;
+          border-radius: 6px;
+          padding: 10px 12px;
+          margin: 10px 0 15px;
+          font-size: 14px;
+        }
+
+        .public-links a { color: #2a9d8f; }
+        .link-problem { color: #a15c00; font-size: 13px; margin-top: 6px; }
       </style>
     </head>
     <body>
@@ -788,6 +889,20 @@ export function generateAdminUI(activeView = 'images') {
 
       <!-- Images View -->
       <div id="view-images" class="view-content ${isImagesActive ? 'active' : ''}">
+
+      <div class="image-finder">
+        <div class="finder-bar">
+          <input type="search" id="finder-search" placeholder="Find an image: ID, file name, title, tag or artist" autocomplete="off" />
+          <div class="artist-filters" style="margin: 0;">
+            <button class="filter-chip finder-status active" data-status="all" onclick="setFinderStatus('all')">All</button>
+            <button class="filter-chip finder-status" data-status="active" onclick="setFinderStatus('active')">Shown</button>
+            <button class="filter-chip finder-status" data-status="hidden" onclick="setFinderStatus('hidden')">Hidden</button>
+            <button class="filter-chip finder-status" data-status="deleted" onclick="setFinderStatus('deleted')">Deleted</button>
+          </div>
+          <span class="finder-count" id="finder-count"></span>
+        </div>
+        <div class="finder-results" id="finder-results"></div>
+      </div>
 
       <div class="main-content">
         <div class="image-viewer">
@@ -986,8 +1101,17 @@ export function generateAdminUI(activeView = 'images') {
             // On images page
             await loadAllTags();
             await loadImageList();
-            await loadImage();
+            // /admin/images?image=<id> opens that image (links from the artist page,
+            // bookmarks, and the address bar after picking an image)
+            const wanted = parseInt(new URLSearchParams(location.search).get('image'), 10);
+            if (wanted && !openImageById(wanted)) {
+              finderNotice = \`Image #\${wanted} was not found, showing the newest instead\`;
+              await loadImage();
+            } else if (!wanted) {
+              await loadImage();
+            }
             setupTagAutocomplete(); // Initialize autocomplete after tags are loaded
+            document.getElementById('finder-search').addEventListener('input', renderFinder);
           }
         });
 
@@ -1220,14 +1344,118 @@ export function generateAdminUI(activeView = 'images') {
           } catch (error) {
             console.error('Failed to load image list:', error);
           }
+          renderFinder();
+        }
+
+        // ---------- Image finder ----------
+        let finderStatus = 'all';
+        let finderNotice = ''; // e.g. a deep link to an ID that doesn't exist
+        const justUploaded = new Set();
+        const FINDER_MAX_CARDS = 60;
+
+        function setFinderStatus(status) {
+          finderStatus = status;
+          document.querySelectorAll('.finder-status').forEach(chip => {
+            chip.classList.toggle('active', chip.dataset.status === status);
+          });
+          renderFinder();
+        }
+
+        // The words an image can be found by: its ID, file names, title, alt
+        // text, tags (creator tags included), credited artist and file hash
+        function finderText(image) {
+          return [
+            '#' + image.id, image.filename, image.original_filename, image.title, image.alt_text,
+            image.credit_name, image.artist_name, image.artist_display_name, image.file_hash,
+            ...(image.tags || [])
+          ].filter(Boolean).join(' ').toLowerCase();
+        }
+
+        // Images matching the search box and status filter, newest first.
+        // Every word must match; a plain number also matches the image ID exactly.
+        function finderMatches() {
+          const words = (document.getElementById('finder-search')?.value || '')
+            .toLowerCase().split(/\\s+/).filter(Boolean);
+          const matches = allImages.filter(image => {
+            if (finderStatus !== 'all' && image.status !== finderStatus) return false;
+            const text = finderText(image);
+            return words.every(word => {
+              const asId = word.replace(/^#/, '');
+              if (/^\\d+$/.test(asId) && String(image.id) === asId) return true;
+              return text.includes(word);
+            });
+          });
+          // An exact ID match goes first
+          const idWord = words.length === 1 ? words[0].replace(/^#/, '') : null;
+          if (idWord && /^\\d+$/.test(idWord)) {
+            matches.sort((a, b) => (String(b.id) === idWord) - (String(a.id) === idWord));
+          }
+          return matches;
+        }
+
+        function renderFinder() {
+          const container = document.getElementById('finder-results');
+          const count = document.getElementById('finder-count');
+          if (!container) return;
+          const matches = finderMatches();
+          const shown = matches.slice(0, FINDER_MAX_CARDS);
+
+          const position = matches.findIndex(image => image.id === currentImageId);
+          let summary = \`\${matches.length} of \${allImages.length} images\`;
+          // The list API returns at most 1000 rows; say so rather than miscount
+          if (allImages.length >= 1000) summary += ' (only the newest 1000 are loaded)';
+          if (position >= 0) summary += \` · viewing \${position + 1} of \${matches.length}\`;
+          if (matches.length > shown.length) summary += \` · showing the newest \${shown.length}, search to narrow\`;
+          count.textContent = (finderNotice ? finderNotice + ' · ' : '') + summary;
+
+          if (shown.length === 0) {
+            container.innerHTML = '<div class="finder-empty">No images match.</div>';
+            return;
+          }
+          container.innerHTML = shown.map(image => {
+            const id = Number(image.id);
+            const name = image.title || image.original_filename || image.filename;
+            const badges = [
+              justUploaded.has(id) ? '<span class="finder-badge new">new</span>' : '',
+              image.status !== 'active' ? \`<span class="finder-badge \${esc(image.status)}">\${esc(image.status)}</span>\` : ''
+            ].join('');
+            return \`<button type="button" class="finder-card\${id === currentImageId ? ' current' : ''}" onclick="openImageById(\${id})" title="\${esc(name)}">
+              <img src="/api/admin/files/\${esc(image.filename)}" alt="" loading="lazy" />
+              <div class="finder-id">#\${id}\${badges}</div>
+              <div class="finder-name">\${esc(name)}</div>
+            </button>\`;
+          }).join('');
+        }
+
+        // Open an image in the editor by its ID; false if it isn't in the list
+        function openImageById(id) {
+          const index = allImages.findIndex(image => image.id === Number(id));
+          if (index < 0) return false;
+          finderNotice = '';
+          currentIndex = index;
+          loadImage();
+          return true;
+        }
+
+        // Step through the images the finder currently shows (all of them when
+        // there is no search or filter)
+        function stepImage(offset) {
+          const list = finderMatches();
+          if (list.length === 0) return;
+          const position = list.findIndex(image => image.id === currentImageId);
+          const next = position < 0 ? 0 : (position + offset + list.length) % list.length;
+          openImageById(list[next].id);
         }
 
         async function loadImage() {
           if (allImages.length === 0) return;
-          
+
           const image = allImages[currentIndex];
           currentImageId = image.id;
-          
+          // Keep the address bar on this image, so a reload or a copied link opens it again
+          history.replaceState(null, '', '/admin/images?image=' + image.id);
+          renderFinder();
+
           try {
             const response = await fetch(\`/api/admin/images/\${currentImageId}\`);
             const data = await response.json();
@@ -1273,18 +1501,17 @@ export function generateAdminUI(activeView = 'images') {
         }
 
         function loadNextImage() {
-          currentIndex = (currentIndex + 1) % allImages.length;
-          loadImage();
+          stepImage(1);
         }
 
         function loadPreviousImage() {
-          currentIndex = (currentIndex - 1 + allImages.length) % allImages.length;
-          loadImage();
+          stepImage(-1);
         }
 
         function skipToRandom() {
-          currentIndex = Math.floor(Math.random() * allImages.length);
-          loadImage();
+          const list = finderMatches();
+          if (list.length === 0) return;
+          openImageById(list[Math.floor(Math.random() * list.length)].id);
         }
 
         async function saveImageMetadata() {
@@ -1311,6 +1538,7 @@ export function generateAdminUI(activeView = 'images') {
             if (response.ok) {
               alert('✓ Saved successfully!');
               loadStats();
+              loadImageList(); // the finder searches titles and tags
             } else {
               alert('Failed to save changes');
             }
@@ -1365,6 +1593,9 @@ export function generateAdminUI(activeView = 'images') {
             if (response.ok) {
               document.getElementById('info-status').textContent = newStatus;
               updateImageStatusButtons(newStatus);
+              const listed = allImages.find(image => image.id === currentImageId);
+              if (listed) listed.status = newStatus;
+              renderFinder();
               alert(\`✓ Image status updated to: \${newStatus}\`);
               await loadStats();
             } else {
@@ -1439,6 +1670,7 @@ export function generateAdminUI(activeView = 'images') {
           
           var uploaded = 0;
           var failed = [];
+          var newIds = [];
           
           for (var i = 0; i < selectedFiles.length; i++) {
             document.getElementById('progress-fill').style.width = ((i / selectedFiles.length) * 100) + '%';
@@ -1451,11 +1683,14 @@ export function generateAdminUI(activeView = 'images') {
               var res = await fetch('/api/admin/upload', { method: 'POST', body: formData });
               if (res.ok) {
                 uploaded++;
+                var result = await res.json().catch(() => ({}));
+                if (result.id) newIds.push(Number(result.id));
               } else {
                 var errorData = await res.json().catch(() => ({ error: 'Unknown error' }));
                 failed.push({
                   filename: selectedFiles[i].name,
-                  error: errorData.error || 'Upload failed'
+                  error: (errorData.error || 'Upload failed') +
+                    (errorData.existing_id ? ' (it is image #' + Number(errorData.existing_id) + ')' : '')
                 });
               }
             } catch (e) { 
@@ -1471,6 +1706,9 @@ export function generateAdminUI(activeView = 'images') {
           
           // Show detailed results
           var statusText = 'Uploaded ' + uploaded + ' of ' + selectedFiles.length + ' images';
+          if (newIds.length > 0) {
+            statusText += ': ' + newIds.map(id => '#' + id).join(', ') + ' (marked "new" in the finder above; opening #' + newIds[0] + ')';
+          }
           if (failed.length > 0) {
             statusText += '\\n\\nFailed uploads:\\n' + failed.map(f => 
               '• ' + f.filename + ': ' + f.error
@@ -1479,9 +1717,16 @@ export function generateAdminUI(activeView = 'images') {
           document.getElementById('upload-status').textContent = statusText;
           document.getElementById('upload-status').style.whiteSpace = 'pre-line';
           
+          newIds.forEach(id => justUploaded.add(id));
           await loadImageList();
           await loadStats();
-          
+          // Go straight to the first new image so it can be tagged and credited
+          if (newIds.length > 0) {
+            document.getElementById('finder-search').value = '';
+            setFinderStatus('all');
+            openImageById(newIds[0]);
+          }
+
           // Reset after showing results (don't auto-hide if there were failures)
           setTimeout(function() {
             selectedFiles = [];
@@ -1624,6 +1869,23 @@ export function generateAdminUI(activeView = 'images') {
           }
         }
 
+        const FIELD_LABELS = {
+          website_url: 'Website', vgen_handle: 'VGen', twitter_handle: 'X (Twitter)',
+          pixiv_id: 'Pixiv', instagram_handle: 'Instagram', deviantart_username: 'DeviantArt'
+        };
+
+        // The links the public site shows for this profile (built by the server
+        // from the fields above), and why any field was left out
+        function publicLinksHtml(artist) {
+          const links = (artist.links || []).map(link =>
+            \`<a href="\${esc(link.url)}" target="_blank" rel="noopener noreferrer">\${esc(link.label)}</a>\`
+          );
+          const problems = (artist.link_problems || []).map(p =>
+            \`<div class="link-problem">⚠ \${esc(FIELD_LABELS[p.field] || p.field)}: \${esc(p.message)}</div>\`
+          );
+          return \`<div class="public-links"><strong>Shown on the site:</strong> \${links.length ? links.join(' · ') : '<em>no links yet</em>'}\${problems.join('')}</div>\`;
+        }
+
         function renderArtistDetail(artist, images) {
           const container = document.getElementById('artist-detail-content');
           
@@ -1657,32 +1919,34 @@ export function generateAdminUI(activeView = 'images') {
                   <input type="url" id="artist-website" value="\${esc(artist.website_url)}" placeholder="https://..." />
                 </div>
                 <div class="form-group">
-                  <label>Twitter</label>
-                  <input type="text" id="artist-twitter" value="\${esc(artist.twitter_handle)}" placeholder="@username" />
+                  <label>VGen (commissions)</label>
+                  <input type="text" id="artist-vgen" value="\${esc(artist.vgen_handle)}" placeholder="handle or vgen.co link" />
                 </div>
               </div>
 
               <div class="form-row">
                 <div class="form-group">
-                  <label>Pixiv ID</label>
-                  <input type="text" id="artist-pixiv" value="\${esc(artist.pixiv_id)}" placeholder="12345678" />
+                  <label>X (Twitter)</label>
+                  <input type="text" id="artist-twitter" value="\${esc(artist.twitter_handle)}" placeholder="@handle or x.com link" />
                 </div>
+                <div class="form-group">
+                  <label>Pixiv</label>
+                  <input type="text" id="artist-pixiv" value="\${esc(artist.pixiv_id)}" placeholder="user ID or pixiv.net link" />
+                </div>
+              </div>
+
+              <div class="form-row">
                 <div class="form-group">
                   <label>Instagram</label>
-                  <input type="text" id="artist-instagram" value="\${esc(artist.instagram_handle)}" placeholder="@username" />
+                  <input type="text" id="artist-instagram" value="\${esc(artist.instagram_handle)}" placeholder="@handle or instagram.com link" />
+                </div>
+                <div class="form-group">
+                  <label>DeviantArt</label>
+                  <input type="text" id="artist-deviantart" value="\${esc(artist.deviantart_username)}" placeholder="username or deviantart.com link" />
                 </div>
               </div>
 
-              <div class="form-row">
-                <div class="form-group">
-                  <label>DeviantArt</label>
-                  <input type="text" id="artist-deviantart" value="\${esc(artist.deviantart_username)}" placeholder="username" />
-                </div>
-                <div class="form-group">
-                  <label>ArtStation</label>
-                  <input type="text" id="artist-artstation" value="\${esc(artist.artstation_username)}" placeholder="username" />
-                </div>
-              </div>
+              \${artist.id ? publicLinksHtml(artist) : ''}
 
               <div class="form-row">
                 <div class="checkbox-group">
@@ -1722,7 +1986,7 @@ export function generateAdminUI(activeView = 'images') {
                 <h3>Images (\${images.length})</h3>
                 <div class="artist-images-grid">
                   \${images.map(img => \`
-                    <img src="/api/admin/files/\${esc(img.filename)}" class="artist-image-thumb" alt="" title="\${esc(img.filename)}" />
+                    <a href="/admin/images?image=\${Number(img.id)}" title="Open #\${Number(img.id)} in the image editor"><img src="/api/admin/files/\${esc(img.filename)}" class="artist-image-thumb" alt="" /></a>
                   \`).join('')}
                 </div>
               </div>
@@ -1780,7 +2044,7 @@ export function generateAdminUI(activeView = 'images') {
             pixiv_id: document.getElementById('artist-pixiv').value.trim() || null,
             instagram_handle: document.getElementById('artist-instagram').value.trim() || null,
             deviantart_username: document.getElementById('artist-deviantart').value.trim() || null,
-            artstation_username: document.getElementById('artist-artstation').value.trim() || null,
+            vgen_handle: document.getElementById('artist-vgen').value.trim() || null,
             verified: document.getElementById('artist-verified').checked ? 1 : 0,
             featured: document.getElementById('artist-featured').checked ? 1 : 0
           };
@@ -1802,9 +2066,8 @@ export function generateAdminUI(activeView = 'images') {
               const result = await response.json();
               alert(selectedArtistId ? 'Artist updated!' : 'Artist created!');
               await loadArtists();
-              if (!selectedArtistId) {
-                selectArtist(result.id);
-              }
+              // Re-open the profile so "Shown on the site" reflects the saved links
+              selectArtist(selectedArtistId || result.id);
             } else {
               const error = await response.json();
               alert('Error: ' + error.error);
