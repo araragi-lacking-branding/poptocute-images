@@ -6,8 +6,7 @@ import globals from 'globals';
 
 export default [
   {
-    // src/static/app.js is browser code embedded into the page as a string
-    ignores: ['src/static/app.js', 'dist/**', '.wrangler/**', 'node_modules/**'],
+    ignores: ['dist/**', '.wrangler/**', 'node_modules/**'],
   },
   js.configs.recommended,
   {
