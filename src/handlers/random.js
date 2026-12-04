@@ -65,17 +65,9 @@ async function getRandomImage(env, corsHeaders) {
         a.website_url AS artist_website,
         a.twitter_handle AS artist_twitter,
         a.verified AS artist_verified
-      FROM images i
-      LEFT JOIN credits c ON i.credit_id = c.id
-      LEFT JOIN artists a ON c.artist_id = a.id
-      WHERE i.status = 'active'
-        AND (a.id IS NULL OR a.status = 'active')
-        AND i.id NOT IN (
-          SELECT DISTINCT it.image_id
-          FROM image_tags it
-          JOIN tags t ON it.tag_id = t.id
-          WHERE t.status IN ('hidden', 'deleted')
-        )
+      FROM ${PUBLIC_IMAGE_FROM}
+      WHERE ${PUBLIC_IMAGE_WHERE}
+      ORDER BY i.id
       LIMIT 1 OFFSET ?
     `).bind(randomOffset).first();
 
