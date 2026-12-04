@@ -585,49 +585,60 @@ async function serveMainPage(env) {
           overflow-y: auto;
         }
 
+        /* The page fits the window: the footer (artist credit, links) takes its
+           natural height and the image gets all the space that is left, so there
+           is no scrolling on any normal screen. dvh follows mobile browser bars. */
         body {
           display: flex;
           flex-direction: column;
-          min-height: 100vh;
+          height: 100vh;
+          height: 100dvh;
           padding: 1rem;
         }
 
         .main-content {
-          flex: 1;
+          flex: 1 1 0;
+          /* Very short windows: keep the image usable and let the page scroll */
+          min-height: 220px;
           display: flex;
-          flex-direction: column;
           justify-content: center;
           align-items: center;
-          max-width: 100%;
+          /* Lets the image box size itself against this area (cqw/cqh units) */
+          container-type: size;
         }
 
         .footer-content {
-          margin-top: auto;
-          padding-top: 1rem;
+          flex: none;
+          padding-top: 0.75rem;
         }
 
+        /* The box takes the image's own shape (--ar = width / height, set from
+           the image data) and is the largest such box that fits the area, so the
+           tag overlay lines up with the picture's edges. */
         .image-container {
+          --ar: 1.3333;
           position: relative;
+          aspect-ratio: var(--ar);
+          /* Fallback for browsers without container units */
           width: 100%;
-          max-width: 900px;
-          max-height: 85vh;
-          margin: 0 auto 0.75rem;
+          max-width: 1200px;
+          max-height: 100%;
+          width: min(100cqw, 100cqh * var(--ar), 1200px);
           background: #f5f5f5;
           border-radius: 12px;
           overflow: hidden;
           box-shadow: 0 6px 30px rgba(0,0,0,.15);
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          /* Default aspect ratio prevents CLS - will be overridden by inline style */
-          aspect-ratio: 4 / 3;
-          min-height: 300px;
+          /* Touch: no text selection or grey flash on long-press/tap, and no
+             double-tap zoom delay (pinch zoom still works) */
+          -webkit-user-select: none;
+          user-select: none;
+          -webkit-tap-highlight-color: transparent;
+          touch-action: manipulation;
         }
 
         #randomImage {
-          max-width: 100%;
-          max-height: 85vh;
-          height: auto;
+          width: 100%;
+          height: 100%;
           object-fit: contain;
           opacity: 0;
           transition: opacity 0.3s ease-out;
@@ -638,46 +649,27 @@ async function serveMainPage(env) {
           opacity: 1;
         }
 
-        /* Mobile optimizations */
-        @media (max-width: 768px) {
-          .image-container {
-            width: 95vw;
-            min-height: 250px;
-            max-height: 60vh;
-            margin-bottom: 0.5rem;
-          }
-
-          #randomImage {
-            max-height: 60vh;
-          }
+        /* Touch screens: a small button that shows the tags (tapping the image
+           does the same); hidden while the tags are showing */
+        .tags-toggle {
+          display: none;
+          position: absolute;
+          right: 0.6rem;
+          bottom: 0.6rem;
+          padding: 0.35rem 0.8rem;
+          border: none;
+          border-radius: 20px;
+          background: rgba(255, 255, 255, 0.85);
+          color: #333;
+          font-size: 0.8rem;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+          box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+          cursor: pointer;
         }
 
-        /* Tablet/medium screens */
-        @media (min-width: 769px) and (max-width: 1200px) {
-          .image-container {
-            width: 90vw;
-            min-height: 300px;
-            max-height: 70vh;
-            max-width: 800px;
-          }
-
-          #randomImage {
-            max-height: 70vh;
-          }
-        }
-
-        /* Large desktop screens */
-        @media (min-width: 1201px) {
-          .image-container {
-            width: 85vw;
-            min-height: 350px;
-            max-height: 80vh;
-            max-width: 1200px;
-          }
-
-          #randomImage {
-            max-height: 80vh;
-          }
+        @media (hover: none) {
+          .tags-toggle { display: block; }
+          .tag-overlay.visible ~ .tags-toggle { display: none; }
         }
 
         /* Tag Overlay - Bottom positioned */
@@ -1116,9 +1108,9 @@ async function serveMainPage(env) {
     </head>
     <body>
       <div class="main-content">
-        <div class="image-container" role="img" aria-label="Random cute image" ${
-          initialImageData?.width && initialImageData?.height
-            ? `style="aspect-ratio: ${initialImageData.width} / ${initialImageData.height};"`
+        <div class="image-container" ${
+          Number(initialImageData?.width) > 0 && Number(initialImageData?.height) > 0
+            ? `style="--ar: ${(Number(initialImageData.width) / Number(initialImageData.height)).toFixed(4)};"`
             : ''
         }>
           <div class="loading" aria-live="polite">Loading...</div>
@@ -1137,6 +1129,7 @@ async function serveMainPage(env) {
               aria-controls="metadataPanel"
             >View all</button>
           </div>
+          <button class="tags-toggle" id="tagsToggle" type="button" aria-controls="tagOverlay">Tags</button>
         </div>
       </div>
 
@@ -1314,34 +1307,38 @@ async function serveMainPage(env) {
           const expandBtn = document.getElementById('expandBtn');
           const metadataContent = document.getElementById('metadataContent');
 
-          // Double tap detection for mobile
-          let lastTap = 0;
-          let tapTimeout;
-
-          imageContainer.addEventListener('touchend', (e) => {
-            const currentTime = new Date().getTime();
-            const tapLength = currentTime - lastTap;
-            
-            clearTimeout(tapTimeout);
-            
-            if (tapLength < 500 && tapLength > 0) {
-              // Double tap detected
-              e.preventDefault();
-              tagOverlay.classList.toggle('visible');
-            } else {
-              // Single tap
-              tapTimeout = setTimeout(() => {
-                lastTap = 0;
-              }, 500);
-            }
-            
-            lastTap = currentTime;
+          // Touch: one tap on the image (or the Tags button) shows or hides the
+          // tags. This uses 'click', which the browser fires only for a real tap:
+          // not at the end of a scroll, a long-press or a pinch. A mouse already
+          // shows them on hover, so mouse clicks are left alone.
+          // A long-press (held over 500 ms, or one that opened the browser's
+          // image menu) is not a tap either.
+          const tagsToggle = document.getElementById('tagsToggle');
+          let lastPointerType = '';
+          let pressStart = 0;
+          let longPress = false;
+          imageContainer.addEventListener('pointerdown', (e) => {
+            lastPointerType = e.pointerType;
+            pressStart = Date.now();
+            longPress = false;
+          });
+          imageContainer.addEventListener('contextmenu', () => {
+            longPress = true;
           });
 
-          // Hide overlay when tapping elsewhere
-          document.addEventListener('touchend', (e) => {
+          imageContainer.addEventListener('click', (e) => {
+            if (e.target.closest('#expandBtn')) return;
+            if (lastPointerType === 'mouse' && e.target !== tagsToggle) return;
+            if (longPress || (pressStart && Date.now() - pressStart > 500)) return;
+            const visible = tagOverlay.classList.toggle('visible');
+            tagsToggle.setAttribute('aria-expanded', String(visible));
+          });
+
+          // Tapping anywhere else hides them again
+          document.addEventListener('click', (e) => {
             if (!imageContainer.contains(e.target) && tagOverlay.classList.contains('visible')) {
               tagOverlay.classList.remove('visible');
+              tagsToggle.setAttribute('aria-expanded', 'false');
             }
           });
 
@@ -1377,15 +1374,9 @@ async function serveMainPage(env) {
               img.width = data.width;
               img.height = data.height;
               
-              // Set container aspect ratio immediately to prevent CLS
-              // This locks in the exact space needed before image loads
-              const aspectRatio = data.width / data.height;
-              imageContainer.style.aspectRatio = \`\${aspectRatio}\`;
-              
-              // The CSS max-height: 85vh (or responsive values) will automatically
-              // constrain the container if the aspect ratio would make it too tall.
-              // The img element's object-fit: contain ensures the image fits perfectly
-              // within the container without being cut off.
+              // Give the box the image's shape before it loads (no layout shift);
+              // the CSS sizes it to fit the space left above the footer
+              imageContainer.style.setProperty('--ar', (data.width / data.height).toFixed(4));
             }
 
             // Set alt text immediately
