@@ -186,10 +186,45 @@ test('public artist API hides hidden artists, hidden tags and non-public images'
   assert.deepEqual(one.sample_images.map((i) => i.filename), [KEY(1)]);
 });
 
-test('/images.json fallback applies the takedown filters', async () => {
+test('/images.json is retired (410) and lists nothing', async () => {
   const { env } = makeEnv();
-  const list = await (await call(env, '/images.json')).json();
-  assert.deepEqual(list, [KEY(1)]);
+  const res = await call(env, '/images.json');
+  assert.equal(res.status, 410);
+  const body = await res.json();
+  assert.ok(!JSON.stringify(body).includes('images/'));
+});
+
+test('/api/images pages at most 24 at a time and applies the takedown filters', async () => {
+  const { env } = makeEnv();
+  const body = await (await call(env, '/api/images?limit=100')).json();
+  assert.equal(body.limit, 24);
+  assert.deepEqual(body.images.map((i) => i.filename), [KEY(1)]);
+});
+
+test('hiding an artist hides images linked to them only through a creator tag', async () => {
+  const { env } = makeEnv();
+  // Image 1 is credited to artist 1 (credit 2); give it a second artist through a creator tag
+  env.DB.raw.exec(`
+    INSERT INTO artists (id, name, display_name) VALUES (3, 'second', 'Second Artist');
+    INSERT INTO tags (id, name, display_name, category_id) VALUES (4, 'second', 'Second Artist', 3);
+    INSERT INTO artist_tags (artist_id, tag_id) VALUES (3, 4);
+    INSERT INTO image_tags (image_id, tag_id) VALUES (1, 4);`);
+  assert.equal((await call(env, `/${KEY(1)}`)).status, 200);
+  env.DB.raw.exec(`UPDATE artists SET status = 'hidden' WHERE id = 3`);
+  for (const path of [`/${KEY(1)}`, '/image/1']) {
+    assert.equal((await call(env, path)).status, 404, path);
+  }
+  assert.equal((await (await call(env, '/api/images')).json()).images.length, 0);
+  assert.equal((await (await call(env, '/api/stats')).json()).total_images, 0);
+  assert.equal((await call(env, '/api/random')).status, 404);
+});
+
+test('the Worker module exports only functions (workerd refuses to start otherwise)', async () => {
+  const mod = await import('../src/index.js');
+  for (const [name, value] of Object.entries(mod)) {
+    if (name === 'default') continue;
+    assert.equal(typeof value, 'function', `export ${name}`);
+  }
 });
 
 test('page parameters are clamped', () => {
@@ -199,6 +234,7 @@ test('page parameters are clamped', () => {
   assert.deepEqual(p('limit=abc'), { limit: 20, offset: 0 });
   assert.deepEqual(p('limit=0'), { limit: 1, offset: 0 });
   assert.deepEqual(p('limit=5000&offset=40'), { limit: 100, offset: 40 });
+  assert.deepEqual(pageParams(new URLSearchParams('limit=50'), 20, 24), { limit: 24, offset: 0 });
 });
 
 // ---------- escaping ----------

@@ -4,8 +4,10 @@ import { validateMetadata, backfillMetadata } from './admin/metadata-sync.js';
 import { getRandomImage } from './handlers/random.js';
 import { verifyAccessRequest } from './lib/access.js';
 import { handleBlogRequest } from './blog/pages.js';
+import { handleGalleryRequest, isGalleryPath } from './gallery/pages.js';
 import { isCrossSiteWrite, withAdminHeaders } from './lib/request-guards.js';
 import { escapeHtml } from './lib/html.js';
+import { CATEGORY_ROUTES } from './gallery/data.js';
 import { artistLinks } from './lib/artist-links.js';
 import { BODY_TEXT_CSS, fontHead } from './lib/fonts.js';
 import { PUBLIC_IMAGE_FROM, PUBLIC_IMAGE_WHERE, isImageKey, isImagePublic } from './lib/visibility.js';
@@ -55,9 +57,15 @@ export default {
       return handleAPI(request, env, url);
     }
 
-    // Dynamic images.json generation
+    // Retired 2026-12-04 (see imagesListRetired)
     if (url.pathname === '/images.json') {
-      return getImagesList(env);
+      return imagesListRetired();
+    }
+
+    // Public profile pages: artists, series, characters, tags, single images
+    // (src/gallery/pages.js, server-rendered like the blog)
+    if (isGalleryPath(url.pathname)) {
+      return handleGalleryRequest(request, env, url);
     }
 
     // Blog: public, server-rendered pages (src/blog/pages.js)
@@ -158,6 +166,9 @@ async function servePublicImage(request, env, url) {
       headers: {
         'Content-Type': /^image\/(jpeg|png|gif|webp|avif)$/.test(type) ? type : 'application/octet-stream',
         'X-Content-Type-Options': 'nosniff',
+        // Opt-out signal for AI training on the image (honoured by some crawlers;
+        // the main one is the Cloudflare-managed robots.txt, see README)
+        'X-Robots-Tag': 'noai, noimageai',
         // A day, not a year: after a takedown, browsers re-check within a day
         'Cache-Control': 'public, max-age=86400'
       }
@@ -169,52 +180,21 @@ async function servePublicImage(request, env, url) {
 }
 
 // ============================================
-// FAST IMAGES LIST FROM KV
+// RETIRED: /images.json
 // ============================================
 
-async function getImagesList(env) {
-  try {
-    const cached = await env.IMAGES_CACHE.get('images-list', 'json');
-    
-    if (cached && Array.isArray(cached)) {
-      return new Response(JSON.stringify(cached), {
-        headers: {
-          'Content-Type': 'application/json',
-          'Cache-Control': 'public, max-age=3600',
-          'X-Source': 'kv-cache'
-        }
-      });
-    }
-    
-    console.log('KV cache miss - falling back to D1');
-    // Same takedown filters as the KV sync (hidden tags and artists excluded)
-    const results = await env.DB.prepare(`
-      SELECT i.filename FROM ${PUBLIC_IMAGE_FROM} WHERE ${PUBLIC_IMAGE_WHERE}
-    `).all();
-
-    const filenames = results.results.map(r => r.filename);
-    
-    env.IMAGES_CACHE.put('images-list', JSON.stringify(filenames), {
-      expirationTtl: 86400
-    });
-
-    return new Response(JSON.stringify(filenames), {
-      headers: {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'public, max-age=3600',
-        'X-Source': 'database-fallback'
-      }
-    });
-  } catch (error) {
-    console.error('Error getting images list:', error);
-    return new Response(JSON.stringify([]), {
-      status: 200,
-      headers: { 
-        'Content-Type': 'application/json',
-        'Cache-Control': 'no-cache'
-      }
-    });
-  }
+// /images.json used to return every public filename in one response, with no
+// credits: an easy way to copy the whole collection and drop the artists'
+// names on the way. Nothing on the site used it. It now answers 410 Gone and
+// points to the paged, credited list and the profile pages instead.
+function imagesListRetired() {
+  return new Response(JSON.stringify({
+    error: 'Gone: /images.json was retired on 2026-12-04',
+    use_instead: [`/api/images?limit=${IMAGE_LIST_MAX}&offset=0`, '/artists', '/series', '/characters'],
+  }), {
+    status: 410,
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' },
+  });
 }
 
 // ============================================
@@ -271,16 +251,22 @@ async function handleAPI(request, env, url) {
   }
 }
 
-// limit in 1..100, offset >= 0; anything else (negative, text) falls back to the default
-export function pageParams(params, defaultLimit) {
+// limit in 1..maxLimit, offset >= 0; anything else (negative, text) falls back to the default
+export function pageParams(params, defaultLimit, maxLimit = 100) {
   const toInt = (v) => (/^\d{1,6}$/.test(v ?? '') ? Number(v) : null);
-  const limit = Math.min(Math.max(toInt(params.get('limit')) ?? defaultLimit, 1), 100);
+  const limit = Math.min(Math.max(toInt(params.get('limit')) ?? defaultLimit, 1), maxLimit);
   const offset = toInt(params.get('offset')) ?? 0;
   return { limit, offset };
 }
 
+// The image list pages no faster than the gallery does (24 a page), so the API
+// is no easier to copy the whole collection through than the site itself.
+// (Not exported: workerd only accepts functions and handlers as named exports
+// of the Worker's main module.)
+const IMAGE_LIST_MAX = 24;
+
 async function getImages(env, params, corsHeaders) {
-  const { limit, offset } = pageParams(params, 20);
+  const { limit, offset } = pageParams(params, 20, IMAGE_LIST_MAX);
 
   try {
     const results = await env.DB.prepare(`
@@ -296,18 +282,9 @@ async function getImages(env, params, corsHeaders) {
         a.display_name AS artist_display_name,
         a.avatar_url AS artist_avatar,
         a.verified AS artist_verified
-      FROM images i
-      LEFT JOIN credits c ON i.credit_id = c.id
-      LEFT JOIN artists a ON c.artist_id = a.id
-      WHERE i.status = 'active'
-        AND (a.id IS NULL OR a.status = 'active')
-        AND i.id NOT IN (
-          SELECT DISTINCT it.image_id
-          FROM image_tags it
-          JOIN tags t ON it.tag_id = t.id
-          WHERE t.status IN ('hidden', 'deleted')
-        )
-      ORDER BY i.created_at DESC
+      FROM ${PUBLIC_IMAGE_FROM}
+      WHERE ${PUBLIC_IMAGE_WHERE}
+      ORDER BY i.created_at DESC, i.id DESC
       LIMIT ? OFFSET ?
     `).bind(limit, offset).all();
 
@@ -333,18 +310,9 @@ async function getStats(env, corsHeaders) {
   try {
     // Count only eligible images (active, not hidden by tags/artists)
     const imageCount = await env.DB.prepare(`
-      SELECT COUNT(*) as count 
-      FROM images i
-      LEFT JOIN credits c ON i.credit_id = c.id
-      LEFT JOIN artists a ON c.artist_id = a.id
-      WHERE i.status = 'active'
-        AND (a.id IS NULL OR a.status = 'active')
-        AND i.id NOT IN (
-          SELECT DISTINCT it.image_id
-          FROM image_tags it
-          JOIN tags t ON it.tag_id = t.id
-          WHERE t.status IN ('hidden', 'deleted')
-        )
+      SELECT COUNT(*) as count
+      FROM ${PUBLIC_IMAGE_FROM}
+      WHERE ${PUBLIC_IMAGE_WHERE}
     `).first();
 
     const tagCount = await env.DB.prepare(
@@ -721,6 +689,18 @@ async function serveMainPage(env) {
           white-space: nowrap;
           backdrop-filter: blur(4px);
           box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+          text-decoration: none;
+        }
+
+        a.tag:hover { background: #fff; color: #000; }
+
+        .details-link {
+          display: inline-block;
+          margin-top: 0.5rem;
+          color: #4ecdc4;
+          text-decoration: none;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+          font-size: 0.9rem;
         }
 
         .tag[data-category="content"] { border-left: 3px solid #ff6b9d; }
@@ -1145,6 +1125,9 @@ async function serveMainPage(env) {
         </div>
 
         <div class="footer-link">
+          <a href="/artists">artists</a> ·
+          <a href="/series">series</a> ·
+          <a href="/characters">characters</a> ·
           <a href="/blog">blog</a> ·
           <a href="mailto:lambda@cutetopop.com">contact</a> ·
           <a href="https://github.com/araragi-lacking-branding/poptocute-images" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -1215,10 +1198,20 @@ async function serveMainPage(env) {
           return grouped;
         }
 
-        // Create tag element
+        // Profile page addresses (same rule as src/gallery/data.js)
+        const CATEGORY_ROUTES = ${JSON.stringify(CATEGORY_ROUTES)};
+        function tagHref(category, name) {
+          return '/' + (CATEGORY_ROUTES[category] || 'tag') + '/' + encodeURIComponent(name);
+        }
+        function artistHref(name) {
+          return '/artist/' + encodeURIComponent(name);
+        }
+
+        // A tag pill linking to its page
         function createTagElement(tag) {
-          const tagEl = document.createElement('span');
+          const tagEl = document.createElement('a');
           tagEl.className = 'tag';
+          tagEl.href = tagHref(tag.category, tag.name);
           tagEl.textContent = tag.display_name || tag.name;
           tagEl.setAttribute('data-category', tag.category);
           tagEl.setAttribute('data-tag-id', tag.name);
@@ -1241,7 +1234,7 @@ async function serveMainPage(env) {
                   <div class="tag-category-name">\${escapeHtml(category.charAt(0).toUpperCase() + category.slice(1))}</div>
                   <div class="tag-list">\`);
                 grouped[category].forEach(tag => {
-                  content.push(\`<span class="tag" data-category="\${escapeHtml(category)}" data-tag-id="\${escapeHtml(tag.name)}">\${escapeHtml(tag.display_name || tag.name)}</span>\`);
+                  content.push(\`<a class="tag" href="\${escapeHtml(tagHref(category, tag.name))}" data-category="\${escapeHtml(category)}" data-tag-id="\${escapeHtml(tag.name)}">\${escapeHtml(tag.display_name || tag.name)}</a>\`);
                 });
                 content.push('</div></div>');
               }
@@ -1294,6 +1287,11 @@ async function serveMainPage(env) {
 
           content.push('</div></div>');
 
+          // The image's own page: full credits, license, a link to share
+          if (Number(data.id) > 0) {
+            content.push(\`<a class="details-link" href="/image/\${Number(data.id)}">Full credits and details →</a>\`);
+          }
+
           return content.join('');
         }
 
@@ -1327,7 +1325,7 @@ async function serveMainPage(env) {
           });
 
           imageContainer.addEventListener('click', (e) => {
-            if (e.target.closest('#expandBtn')) return;
+            if (e.target.closest('a, #expandBtn')) return;
             if (lastPointerType === 'mouse' && e.target !== tagsToggle) return;
             if (longPress || (pressStart && Date.now() - pressStart > 500)) return;
             const visible = tagOverlay.classList.toggle('visible');
@@ -1539,14 +1537,14 @@ async function serveMainPage(env) {
               const creator = creators[0];
               const displayName = creator.artist_display_name || creator.artist_name;
               
-              // Show creator name (no hyperlink)
-              artistName.innerHTML = escapeHtml(displayName);
+              // Creator name links to their profile page
+              artistName.innerHTML = \`<a href="\${escapeHtml(artistHref(creator.artist_name))}">\${escapeHtml(displayName)}</a>\`;
 
               // Profile links (website, VGen, socials), built by the server
               artistSocial.innerHTML = creatorLinksHtml(creator).join(' · ');
             } else {
               // Multiple creators - show names, with expandable profile info
-              const creatorNames = creators.map(c => escapeHtml(c.artist_display_name || c.artist_name)).join(', ');
+              const creatorNames = creators.map(c => \`<a href="\${escapeHtml(artistHref(c.artist_name))}">\${escapeHtml(c.artist_display_name || c.artist_name)}</a>\`).join(', ');
               artistName.innerHTML = creatorNames;
 
               // Build expandable profile section - show ALL creators, even without links
