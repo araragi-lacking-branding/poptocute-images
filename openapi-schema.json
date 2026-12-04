@@ -114,13 +114,13 @@
           {
             "name": "limit",
             "in": "query",
-            "description": "Maximum number of images to return (max 100)",
+            "description": "Maximum number of images to return (max 24, the same page size as the site's profile pages; larger values are lowered to 24)",
             "required": false,
             "schema": {
               "type": "integer",
               "default": 20,
               "minimum": 1,
-              "maximum": 100
+              "maximum": 24
             }
           },
           {
@@ -202,37 +202,29 @@
         "tags": [
           "public"
         ],
-        "summary": "Get list of all active image filenames",
-        "description": "Returns a JSON array of all active image filenames. Cached in KV for performance.",
+        "summary": "Retired (2026-12-04)",
+        "description": "Used to return every public filename in one response, without credits. Retired so the collection can't be copied in one request with the artists' names dropped. Use the paged /api/images, or the profile pages (/artists, /series, /characters).",
         "operationId": "getImagesList",
+        "deprecated": true,
         "security": [],
         "responses": {
-          "200": {
-            "description": "Successful response with image filenames",
-            "headers": {
-              "X-Source": {
-                "description": "Indicates if response came from cache or database",
-                "schema": {
-                  "type": "string",
-                  "enum": [
-                    "kv-cache",
-                    "database-fallback"
-                  ]
-                }
-              }
-            },
+          "410": {
+            "description": "Gone",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  },
-                  "example": [
-                    "images/abc123def456.png",
-                    "images/def456ghi789.jpg",
-                    "images/ghi789jkl012.webp"
-                  ]
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "use_instead": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -1000,8 +992,7 @@
       "public-endpoints": [
         "/api/random",
         "/api/images",
-        "/api/stats",
-        "/images.json"
+        "/api/stats"
       ],
       "admin-endpoints": [
         "/api/admin/*"
@@ -1011,7 +1002,6 @@
       "/api/random": "100 requests per minute per IP",
       "/api/images": "60 requests per minute per IP",
       "/api/stats": "30 requests per minute per IP",
-      "/images.json": "60 requests per minute per IP",
       "/api/admin/upload": "10 requests per hour per IP",
       "/api/admin/sync": "5 requests per hour per IP",
       "/api/admin/*": "30 requests per minute per IP"

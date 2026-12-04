@@ -65,9 +65,9 @@ This schema documents all API endpoints:
 
 ### Public Endpoints
 - `GET /api/random` - Random image with metadata
-- `GET /api/images` - Paginated image list
+- `GET /api/images` - Paginated image list (at most 24 a page)
 - `GET /api/stats` - Database statistics
-- `GET /images.json` - All active image filenames (cached)
+- `GET /images.json` - Retired 2026-12-04 (410 Gone)
 
 ### Admin Endpoints
 - `GET /api/admin/tags` - List all tags by category
@@ -87,7 +87,6 @@ The schema includes suggested rate limits in the `x-cloudflare-api-shield` exten
 | `/api/random` | 100 req/min per IP |
 | `/api/images` | 60 req/min per IP |
 | `/api/stats` | 30 req/min per IP |
-| `/images.json` | 60 req/min per IP |
 | `/api/admin/upload` | 10 req/hour per IP |
 | `/api/admin/sync` | 5 req/hour per IP |
 | `/api/admin/*` (other) | 30 req/min per IP |
