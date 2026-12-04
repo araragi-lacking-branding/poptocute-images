@@ -8,7 +8,6 @@ import { handleGalleryRequest, isGalleryPath } from './gallery/pages.js';
 import { isCrossSiteWrite, withAdminHeaders } from './lib/request-guards.js';
 import { escapeHtml } from './lib/html.js';
 import { CATEGORY_ROUTES } from './gallery/data.js';
-import { isLocalHost } from './lib/image-urls.js';
 import { artistLinks } from './lib/artist-links.js';
 import { BODY_TEXT_CSS, fontHead } from './lib/fonts.js';
 import { PUBLIC_IMAGE_FROM, PUBLIC_IMAGE_WHERE, isImageKey, isImagePublic } from './lib/visibility.js';
@@ -76,7 +75,7 @@ export default {
 
     // Root path
     if (url.pathname === '/') {
-      return serveMainPage(env, url);
+      return serveMainPage(env);
     }
 
     // Serve images from R2
@@ -168,7 +167,7 @@ async function servePublicImage(request, env, url) {
         'Content-Type': /^image\/(jpeg|png|gif|webp|avif)$/.test(type) ? type : 'application/octet-stream',
         'X-Content-Type-Options': 'nosniff',
         // Opt-out signal for AI training on the image (honoured by some crawlers;
-        // robots.txt carries the main one, see README)
+        // the main one is the Cloudflare-managed robots.txt, see README)
         'X-Robots-Tag': 'noai, noimageai',
         // A day, not a year: after a takedown, browsers re-check within a day
         'Cache-Control': 'public, max-age=86400'
@@ -502,7 +501,7 @@ async function getPublicArtist(env, artistId, corsHeaders) {
 // HTML PAGE WITH SSR
 // ============================================
 
-async function serveMainPage(env, url) {
+async function serveMainPage(env) {
   // SSR: Fetch initial image data during HTML generation for better LCP
   // This eliminates the client-side API call delay
   let initialImageData = null;
@@ -513,10 +512,6 @@ async function serveMainPage(env, url) {
     const response = await getRandomImage(env, {});
     const responseText = await response.text();
     initialImageData = JSON.parse(responseText);
-    // wrangler dev has no Image Resizing: use the plain file there (src/lib/image-urls.js)
-    if (isLocalHost(url) && initialImageData?.urls) {
-      for (const k of Object.keys(initialImageData.urls)) initialImageData.urls[k] = initialImageData.urls.original;
-    }
     
     // Generate preload hint for the LCP image
     if (initialImageData?.urls?.optimized) {

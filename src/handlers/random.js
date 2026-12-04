@@ -36,11 +36,8 @@ async function getRandomImage(env, corsHeaders) {
       count = parseInt(count);
     }
 
-    // Generate random offset
-    const randomOffset = Math.floor(Math.random() * count);
-
     // Get random image using OFFSET (much faster than ORDER BY RANDOM())
-    const result = await env.DB.prepare(`
+    const pickAt = (offset) => env.DB.prepare(`
       SELECT
         i.id,
         i.filename,
@@ -69,7 +66,20 @@ async function getRandomImage(env, corsHeaders) {
       WHERE ${PUBLIC_IMAGE_WHERE}
       ORDER BY i.id
       LIMIT 1 OFFSET ?
-    `).bind(randomOffset).first();
+    `).bind(offset).first();
+
+    const randomOffset = Math.floor(Math.random() * count);
+    let result = await pickAt(randomOffset);
+    if (!result && randomOffset > 0) {
+      // The cached count is stale (an image, tag or artist was hidden since the
+      // last sync), so the offset ran past the end: recount, re-cache, pick again
+      const fresh = await env.DB.prepare(`
+        SELECT COUNT(*) as count FROM ${PUBLIC_IMAGE_FROM} WHERE ${PUBLIC_IMAGE_WHERE}
+      `).first();
+      const freshCount = fresh?.count ?? 0;
+      await env.IMAGES_CACHE.put('active-count', String(freshCount), { expirationTtl: 3600 });
+      if (freshCount > 0) result = await pickAt(Math.floor(Math.random() * freshCount));
+    }
 
     if (!result) {
       return new Response(JSON.stringify({ error: 'No images available' }), {

@@ -162,7 +162,7 @@ test('image page: full credits, tags, escaped alt; non-public images 404', async
   assert.equal((await call(env, '/image/abc')).status, 404);
 });
 
-test('pages show resized copies only, never the uploaded original; localhost uses the file', async () => {
+test('pages link resized copies only, never the uploaded original', async () => {
   const env = makeEnv();
   for (const path of ['/artist/nadetau', '/image/1', '/series/dress-up']) {
     const { text } = await html(env, path);
@@ -173,8 +173,36 @@ test('pages show resized copies only, never the uploaded original; localhost use
   const grid = (await html(env, '/artist/nadetau')).text;
   assert.ok(grid.includes('/cdn-cgi/image/width=400,'), 'grid uses thumbnails');
   assert.ok(!/srcset="[^"]*width=(1280|1600)/.test(grid), 'no large copies in grids');
-  const local = (await html(env, '/image/1', { origin: 'http://127.0.0.1:8799' })).text;
-  assert.ok(local.includes('src="/images/aaaa000000000001.png"'));
+});
+
+test('a creator tag with no artist profile gets a plain page; one of a hidden artist never shows', async () => {
+  const env = makeEnv();
+  // 'orphan': a creator tag whose artist row is gone (artist_tags link removed)
+  env.DB.raw.exec(`
+    INSERT INTO tags (id, name, display_name, category_id) VALUES (8, 'orphan', 'Orphan Studio', 3);
+    INSERT INTO image_tags (image_id, tag_id) VALUES (1, 8);`);
+  const { res, text } = await html(env, '/artist/orphan');
+  assert.equal(res.status, 200);
+  assert.ok(text.includes('Orphan Studio') && text.includes('href="/image/1"'));
+  assert.ok((await html(env, '/image/1')).text.includes('href="/artist/orphan"'));
+  // 'gone-tag': a creator tag linked to the hidden artist 2: no page, no name
+  env.DB.raw.exec(`
+    INSERT INTO tags (id, name, display_name, category_id) VALUES (9, 'gone-tag', 'Gone Artist', 3);
+    INSERT INTO artist_tags (artist_id, tag_id) VALUES (2, 9);`);
+  const gone = await html(env, '/artist/gone-tag');
+  assert.equal(gone.res.status, 404);
+  assert.ok(!gone.text.includes('Gone Artist'));
+});
+
+test('random pick recovers when the cached count is stale', async () => {
+  const env = makeEnv();
+  await env.IMAGES_CACHE.put('active-count', '50'); // only 2 public images exist
+  for (let n = 0; n < 15; n++) {
+    const res = await call(env, '/api/random');
+    assert.equal(res.status, 200);
+    assert.ok([1, 2].includes((await res.json()).id));
+    await env.IMAGES_CACHE.put('active-count', '50');
+  }
 });
 
 test('paging: 24 a page, out-of-range or malformed pages 404', async () => {

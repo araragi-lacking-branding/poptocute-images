@@ -7,14 +7,15 @@
 //   /series/<name>, /character/<name>, /tag/<name>
 //                         one tag: description, related tags, its images
 //   /image/<id>           one image: full credits, license, tags
-// Lists page 24 images at a time (?page=N) and show only resized thumbnails;
-// the image page shows a screen-sized copy, never the uploaded original.
+// Lists page 24 images at a time (?page=N) and link only resized thumbnails;
+// the image page links a screen-sized copy, not the uploaded original (which
+// stays reachable at /images/<file>; see src/lib/image-urls.js).
 
 import { escapeHtml } from '../lib/html.js';
 import { BODY_TEXT_CSS, DISPLAY_TEXT_CSS, fontHead } from '../lib/fonts.js';
-import { WIDTHS, isLocalHost, resizedSrc, srcPair } from '../lib/image-urls.js';
+import { WIDTHS, resizedSrc, srcPair } from '../lib/image-urls.js';
 import {
-  PAGE_SIZE, artistHref, getArtist, getImage, getTag, listArtists, listImages, listTags, relatedTags, tagHref,
+  PAGE_SIZE, artistHref, getArtist, getImage, getTag, getUnlinkedCreatorTag, listArtists, listImages, listTags, relatedTags, tagHref,
 } from './data.js';
 
 const SITE_TITLE = '*cute* and *pop*';
@@ -34,6 +35,8 @@ const TAG_PAGES = {
   series: { category: 'source', label: 'Series', plural: 'series', index: '/series' },
   character: { category: 'character', label: 'Character', plural: 'characters', index: '/characters' },
   tag: { category: 'content', label: 'Tag', plural: 'tags', index: null },
+  // a creator tag with no artist profile (see getUnlinkedCreatorTag)
+  artist: { category: 'creator', label: 'Artist', plural: 'artists', index: '/artists' },
 };
 
 const STYLES = `
@@ -146,17 +149,19 @@ function notFound(url, what = 'page') {
 const safeHttp = (u) => (/^https?:\/\//i.test(String(u || '')) ? String(u) : null);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const label = (x) => x.display_name || x.name;
+// First n characters (not UTF-16 units, so emoji and rare kanji aren't split)
+const clip = (text, n = 160) => Array.from(String(text)).slice(0, n).join('');
 
 function imageAlt(img, fallback) {
   return img.alt_text || img.title || fallback;
 }
 
-function imageGrid(images, { local, alt }) {
+function imageGrid(images, { alt }) {
   if (!images.length) return '<p class="empty">No public images yet.</p>';
   return `<ul class="grid">${images.map((img) => {
-    const { src, srcset } = srcPair(img.filename, WIDTHS.thumb, WIDTHS.thumb2x, { local });
+    const { src, srcset } = srcPair(img.filename, WIDTHS.thumb, WIDTHS.thumb2x);
     const size = img.width > 0 && img.height > 0 ? ` width="${Number(img.width)}" height="${Number(img.height)}"` : '';
-    return `<li><a href="/image/${Number(img.id)}"><img src="${escapeHtml(src)}"${srcset ? ` srcset="${escapeHtml(srcset)}" sizes="(max-width: 600px) 50vw, 200px"` : ''}${size} alt="${escapeHtml(imageAlt(img, alt))}" loading="lazy" decoding="async"></a></li>`;
+    return `<li><a href="/image/${Number(img.id)}"><img src="${escapeHtml(src)}" srcset="${escapeHtml(srcset)}" sizes="(max-width: 600px) 50vw, 200px"${size} alt="${escapeHtml(imageAlt(img, alt))}" loading="lazy" decoding="async"></a></li>`;
   }).join('')}</ul>`;
 }
 
@@ -197,8 +202,8 @@ function redirect(url, path) {
   return Response.redirect(target.toString(), 301);
 }
 
-function ogImageFor(url, image, local) {
-  return image ? `${url.origin}${resizedSrc(image.filename, WIDTHS.social, { local })}` : '';
+function ogImageFor(url, image) {
+  return image ? `${url.origin}${resizedSrc(image.filename, WIDTHS.social)}` : '';
 }
 
 // ---------- pages ----------
@@ -228,11 +233,13 @@ async function tagIndex(env, url, kind) {
 
 async function artistPage(env, url, name) {
   const artist = await getArtist(env, name);
-  if (!artist) return notFound(url, 'artist');
+  if (!artist) {
+    const tag = await getUnlinkedCreatorTag(env, name);
+    return tag ? tagPage(env, url, 'artist', name, tag) : notFound(url, 'artist');
+  }
   if (artist.canonical !== name) return redirect(url, artistHref(artist.canonical));
   const pageNo = pageNumber(url);
   if (!pageNo) return notFound(url);
-  const local = isLocalHost(url);
   const filter = { artistId: artist.id };
   const { images, total } = await listImages(env, filter, { offset: (pageNo - 1) * PAGE_SIZE });
   if (!images.length && pageNo > 1) return notFound(url);
@@ -241,8 +248,8 @@ async function artistPage(env, url, name) {
   const path = artistHref(artist.canonical);
   return layout({
     url, path, section: '/artists', title: `${shown} · ${SITE_TITLE}`,
-    description: artist.bio ? String(artist.bio).slice(0, 160) : `Work by ${shown} on cutetopop.com, with links to their own pages.`,
-    ogImage: ogImageFor(url, images[0], local),
+    description: artist.bio ? clip(artist.bio) : `Work by ${shown} on cutetopop.com, with links to their own pages.`,
+    ogImage: ogImageFor(url, images[0]),
     body: `<p class="kind">Artist</p>
       <h1>${escapeHtml(shown)}</h1>
       ${linkList(artist.links)}
@@ -250,21 +257,20 @@ async function artistPage(env, url, name) {
       <p class="meta">${plural(total, 'image')} on the site</p>
       ${related.length ? `<h2>Series and characters</h2>${tagList(related)}` : ''}
       <h2>Work</h2>
-      ${imageGrid(images, { local, alt: `Artwork by ${shown}` })}
+      ${imageGrid(images, { alt: `Artwork by ${shown}` })}
       ${pager(path, pageNo, total)}
       <p class="note">Are you ${escapeHtml(shown)}? To change how you're credited, or to have your work removed,
         <a href="mailto:${CONTACT}?subject=${encodeURIComponent(`Artist profile: ${shown}`)}">write to us</a>.</p>`,
   });
 }
 
-async function tagPage(env, url, kind, name) {
+async function tagPage(env, url, kind, name, found = null) {
   const spec = TAG_PAGES[kind];
-  const tag = await getTag(env, spec.category, name);
+  const tag = found ?? await getTag(env, spec.category, name);
   if (!tag) return notFound(url, spec.label.toLowerCase());
   if (tag.name !== name) return redirect(url, tagHref(tag.category, tag.name));
   const pageNo = pageNumber(url);
   if (!pageNo) return notFound(url);
-  const local = isLocalHost(url);
   const filter = { tagId: tag.id };
   const { images, total } = await listImages(env, filter, { offset: (pageNo - 1) * PAGE_SIZE });
   if (!images.length && pageNo > 1) return notFound(url);
@@ -274,15 +280,15 @@ async function tagPage(env, url, kind, name) {
   const path = tagHref(tag.category, tag.name);
   return layout({
     url, path, section: spec.index || '', title: `${shown} · ${SITE_TITLE}`,
-    description: tag.description ? String(tag.description).slice(0, 160) : `${spec.label}: ${shown}, on cutetopop.com.`,
-    ogImage: ogImageFor(url, images[0], local),
+    description: tag.description ? clip(tag.description) : `${spec.label}: ${shown}, on cutetopop.com.`,
+    ogImage: ogImageFor(url, images[0]),
     body: `<p class="kind">${escapeHtml(spec.label)}</p>
       <h1>${escapeHtml(shown)}</h1>
       ${tag.description ? `<p class="bio">${escapeHtml(tag.description)}</p>` : ''}
       <p class="meta">${plural(total, 'image')} on the site</p>
       ${related.length ? `<h2>Related</h2>${tagList(related)}` : ''}
       <h2>Images</h2>
-      ${imageGrid(images, { local, alt: shown })}
+      ${imageGrid(images, { alt: shown })}
       ${pager(path, pageNo, total)}`,
   });
 }
@@ -290,11 +296,10 @@ async function tagPage(env, url, kind, name) {
 async function imagePage(env, url, id) {
   const image = await getImage(env, id);
   if (!image) return notFound(url, 'image');
-  const local = isLocalHost(url);
   const names = image.artists.map(label);
   const title = image.title || (names.length ? `Artwork by ${names.join(', ')}` : `Image ${image.id}`);
   const alt = imageAlt(image, title);
-  const { src, srcset } = srcPair(image.filename, WIDTHS.page, WIDTHS.page2x, { local });
+  const { src, srcset } = srcPair(image.filename, WIDTHS.page, WIDTHS.page2x);
   const size = image.width > 0 && image.height > 0 ? ` width="${Number(image.width)}" height="${Number(image.height)}"` : '';
 
   let credits;
@@ -324,8 +329,8 @@ async function imagePage(env, url, id) {
   return layout({
     url, path: `/image/${image.id}`, title: `${title} · ${SITE_TITLE}`,
     description: names.length ? `Art by ${names.join(', ')}, credited on cutetopop.com.` : 'Art on cutetopop.com.',
-    ogImage: ogImageFor(url, image, local),
-    body: `<figure class="art"><img src="${escapeHtml(src)}"${srcset ? ` srcset="${escapeHtml(srcset)}" sizes="(max-width: 1100px) 100vw, 1100px"` : ''}${size} alt="${escapeHtml(alt)}"></figure>
+    ogImage: ogImageFor(url, image),
+    body: `<figure class="art"><img src="${escapeHtml(src)}" srcset="${escapeHtml(srcset)}" sizes="(max-width: 1100px) 100vw, 1100px"${size} alt="${escapeHtml(alt)}"></figure>
       <h1>${escapeHtml(title)}</h1>
       <h2>${image.artists.length > 1 ? 'Artists' : 'Artist'}</h2>
       ${credits}

@@ -104,7 +104,7 @@ Only published posts and active tags appear. Hiding a tag removes it from every 
 | `/series/<name>`, `/character/<name>`, `/tag/<name>` | One tag: description, related tags, its images |
 | `/image/<id>` | One image with every credited artist, license, tags and a contact link for corrections or removal |
 
-Lists show 24 small thumbnails a page; the image page shows a screen-sized copy, never the uploaded original. Every page uses the site-wide public-image rule, so hiding an image, tag or artist removes it here too. Pages and image files carry a `noai, noimageai` signal, alongside the robots.txt AI-training opt-out.
+Lists show 24 small thumbnails a page and the image page a screen-sized copy; no page links the uploaded original. That slows bulk copying but doesn't prevent it: the original file is still reachable by anyone who edits an image address. Every page uses the site-wide public-image rule, so hiding an image, tag or artist removes it here too. Pages and image files carry a `noai, noimageai` signal, alongside the Cloudflare-managed robots.txt that opts the site out of AI training.
 
 **Admin** (Access login required): images (list, get, update, change status), tags (list, create, change status), artists (list, create, get, update, delete, change status, their images, link and unlink tags), blog posts (list, create, get, update, delete), upload, KV sync, and metadata backfill and validation. The admin UI pages are `/admin/images`, `/admin/artists` and `/admin/blog` (with `/admin/blog/preview/<id>` for drafts).
 

@@ -95,6 +95,19 @@ export async function getTag(env, category, name) {
   `).bind(category, normalizeTagName(name)).first()) ?? null;
 }
 
+// A creator tag that names no artist profile at all (e.g. its artist row was
+// deleted, which removes the artist_tags link). /artist/<name> shows it as a
+// plain tag page instead of a dead link. A tag linked to a hidden or deleted
+// artist is NOT returned, so a hidden artist's name never shows.
+export async function getUnlinkedCreatorTag(env, name) {
+  return (await env.DB.prepare(`
+    SELECT t.id, t.name, t.display_name, t.description, tc.name AS category
+    FROM tags t JOIN tag_categories tc ON tc.id = t.category_id
+    WHERE tc.name = 'creator' AND LOWER(t.name) = ? AND t.status = 'active'
+      AND NOT EXISTS (SELECT 1 FROM artist_tags at WHERE at.tag_id = t.id)
+  `).bind(normalizeTagName(name)).first()) ?? null;
+}
+
 // Tags that appear on the same public images, most shared first. For a creator
 // tag the link goes to the artist it names (or the tag name, which /artist resolves).
 export async function relatedTags(env, filter, categories, { limit = 30 } = {}) {
