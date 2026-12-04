@@ -219,6 +219,25 @@ test('main page escapes database values in attributes', async () => {
   assert.equal(helpers.safeUrl('https://example.com/a'), 'https://example.com/a');
 });
 
+test('main page: image box gets a numeric shape, page script compiles, tags open on a tap', async () => {
+  const { env } = makeEnv();
+  env.DB.raw.exec('UPDATE images SET width = 800, height = 1200');
+  const html = await (await call(env, '/')).text();
+  // --ar comes from the database; only a plain number may reach the style attribute
+  assert.match(html, /class="image-container" style="--ar: 0\.6667;"/);
+  assert.ok(html.includes('container-type: size'), 'image fits the space left above the footer');
+  for (const [, s] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(s);
+  // One tap (a click) toggles the tags; the old timed double-tap on touchend is gone
+  assert.ok(html.includes('id="tagsToggle"'));
+  assert.ok(html.includes("imageContainer.addEventListener('click'"));
+  assert.ok(!html.includes("addEventListener('touchend'"));
+
+  // No usable dimensions: no style attribute, the CSS default shape applies
+  env.DB.raw.exec("UPDATE images SET width = NULL, height = '1\"><script>'");
+  const html2 = await (await call(env, '/')).text();
+  assert.ok(!html2.includes('style="--ar'));
+});
+
 test('admin page scripts still compile and escape what they render', () => {
   for (const view of ['images', 'artists']) {
     const html = generateAdminUI(view);
