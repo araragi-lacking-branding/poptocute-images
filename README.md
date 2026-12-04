@@ -76,11 +76,11 @@ A small random-image site at **https://cutetopop.com**, with tagging and artist 
 | Endpoint | Returns |
 |---|---|
 | `GET /api/random` | One random active image with its metadata, credit and artist |
-| `GET /api/images?limit=&offset=` | Paged list of active images |
+| `GET /api/images?limit=&offset=` | Paged list of public images, at most 24 a page |
 | `GET /api/stats` | Counts: images, tags, credited artists, artists |
 | `GET /api/artists` | Artist profiles with image counts |
 | `GET /api/artists/:id` | One artist profile |
-| `GET /images.json` | The active image list (served from KV) |
+| `GET /images.json` | Retired 2026-12-04: answers 410 Gone (it gave every filename at once, without credits) |
 | `GET /images/<file>` | An image file from R2 |
 
 **Blog** (public HTML pages, no JavaScript of our own; the only script allowed is Cloudflare Web Analytics, which Cloudflare injects for cookieless page-view counts):
@@ -93,6 +93,18 @@ A small random-image site at **https://cutetopop.com**, with tagging and artist 
 | `/blog/feed.xml` | Atom feed of the latest 20 posts |
 
 Only published posts and active tags appear. Hiding a tag removes it from every blog page too.
+
+**Profiles** (public HTML pages, same rules as the blog: server-rendered, no JavaScript of our own):
+
+| Page | Shows |
+|---|---|
+| `/artists` | Artists with public images |
+| `/artist/<name>` | An artist: bio, credit links, related series and characters, their images |
+| `/series`, `/characters` | Series and characters with public images |
+| `/series/<name>`, `/character/<name>`, `/tag/<name>` | One tag: description, related tags, its images |
+| `/image/<id>` | One image with every credited artist, license, tags and a contact link for corrections or removal |
+
+Lists show 24 small thumbnails a page; the image page shows a screen-sized copy, never the uploaded original. Every page uses the site-wide public-image rule, so hiding an image, tag or artist removes it here too. Pages and image files carry a `noai, noimageai` signal, alongside the robots.txt AI-training opt-out.
 
 **Admin** (Access login required): images (list, get, update, change status), tags (list, create, change status), artists (list, create, get, update, delete, change status, their images, link and unlink tags), blog posts (list, create, get, update, delete), upload, KV sync, and metadata backfill and validation. The admin UI pages are `/admin/images`, `/admin/artists` and `/admin/blog` (with `/admin/blog/preview/<id>` for drafts).
 

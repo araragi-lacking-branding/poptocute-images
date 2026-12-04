@@ -15,7 +15,7 @@ Work so that a person can follow it later: explain what you're changing and why,
 5. Always confirm with the maintainer first before history rewrites, force-pushes, deleting data or Cloudflare resources, or changing tokens or Access.
 
 ## Key files
-- `src/index.js`: main Worker entry (`fetch` and `scheduled`). Holds the routing, the public API (`handleAPI`, `getImagesList`), the `www` → apex redirect, and the admin gate.
+- `src/index.js`: main Worker entry (`fetch` and `scheduled`). Holds the routing, the public API (`handleAPI`), the `www` → apex redirect, and the admin gate. Its named exports must all be functions: workerd refuses to start a Worker whose main module exports a plain value.
 - `src/lib/access.js`: verifies the Cloudflare Access JWT on every `/admin` and `/api/admin/*` request.
 - `src/admin/routes.js`: admin UI routes and `/api/admin/*` handlers.
 - `src/admin/upload.js`: upload flow (R2 put, SHA-256 deduplication into `images.file_hash`, metadata extraction).
@@ -23,6 +23,8 @@ Work so that a person can follow it later: explain what you're changing and why,
 - `src/lib/metadata-extractor.js`: image metadata parsing used by uploads and backfills.
 - `src/blog/pages.js`, `src/blog/data.js`: the public blog (`/blog`, server-rendered, no client JS of our own, strict CSP whose only script source is the Cloudflare Web Analytics beacon; inline scripts stay blocked) and its D1 queries. Public reads return only published posts and active tags.
 - `src/admin/blog.js`: `/api/admin/posts` and the `/admin/blog` editor. The editor's browser code is a real function serialised with `toString()`; keep the `__name` shim in its `<script>` (Wrangler's bundler inserts `__name(...)` calls).
+- `src/gallery/pages.js`, `src/gallery/data.js`: the public profile pages (`/artists`, `/artist/<name>`, `/series`, `/characters`, `/series|character|tag/<name>`, `/image/<id>`), server-rendered with the blog's CSP and no client JS of our own. Grids page 24 at a time and show only resized thumbnails (`src/lib/image-urls.js`); keep it that way, it is part of the anti-scraping design.
+- `src/lib/image-urls.js`: the one place that builds resized image addresses (`/cdn-cgi/image/...`); on localhost it returns the plain file, because `wrangler dev` has no Image Resizing.
 - `src/lib/artist-links.js`: the one rule that turns artist profile fields (website, VGen, X, Pixiv, Instagram, DeviantArt, other_links) into public credit links. Every public place that shows artist links uses its output (`links`); don't build social URLs by hand elsewhere.
 - `src/lib/markdown.js`: the blog's Markdown subset. It escapes everything first and allows only http(s)/relative links and `/images/` images. Keep it that way: posts must not be able to add scripts or third-party requests.
 - `src/lib/fonts.js`, `public/fonts/`: the site fonts (SIL OFL), self-hosted so visitors never contact a font provider: Noto Serif JP 500 for reading text (`BODY_TEXT_CSS`), Hina Mincho for the site name and titles only (`DISPLAY_TEXT_CSS`). Put `fontHead()` (or `fontHead({ display: true })` on pages with titles) in the page head; pages with a CSP need `style-src 'self'` and `font-src 'self'`. Regenerate with `node scripts/self-host-font.mjs --family "<name>" --weight <n>` (new version = new directory, so the one-year cache in `public/_headers` stays safe). Don't link Google Fonts directly.
@@ -35,7 +37,7 @@ Work so that a person can follow it later: explain what you're changing and why,
 - `/admin` and `/api/admin/*` are protected twice: by Cloudflare Access at the edge (on `cutetopop.com` only), and by the Worker's own JWT check. Never remove or weaken either one, and never add a code path that serves admin handlers without `verifyAccessRequest`.
 - The only public hostname is `cutetopop.com`. `www.cutetopop.com` redirects to it in the Worker, and `workers_dev` and `preview_urls` are off. Don't add routes, custom domains or subdomains without covering admin for them.
 - Admin writes (POST/PUT/PATCH/DELETE) are refused when they come from another origin (`src/lib/request-guards.js`, applied in `src/index.js` after the Access check). Keep that check in front of every admin handler, and keep `withAdminHeaders` on admin responses (no framing, no sniffing).
-- Public image rules live in `src/lib/visibility.js` (`PUBLIC_IMAGE_FROM` / `PUBLIC_IMAGE_WHERE`, `isImagePublic`). Every public path that lists or serves images must use them, so hiding an image, tag or artist removes it everywhere, including `/images/<file>`. Admin pages load images through `/api/admin/files/`.
+- Public image rules live in `src/lib/visibility.js` (`PUBLIC_IMAGE_FROM` / `PUBLIC_IMAGE_WHERE`, `isImagePublic`). Every public path that lists or serves images must use them (including the KV count in `src/admin/sync.js`, which the random pick depends on); don't copy the condition by hand, so hiding an image, tag or artist removes it everywhere, including `/images/<file>`. Admin pages load images through `/api/admin/files/`.
 - Never build SQL from request values: bind them (`?`). Escape every database value written into HTML (`src/lib/html.js` on the server, `escapeHtml`/`esc` in page scripts), and only output http(s) links from stored URLs.
 - Minimal tracking: never log or store visitor IPs, user agents or locations. Keep `invocation_logs = false` and traces off in `wrangler.toml` (they record those fields for every request); `console.log` messages must not include request headers.
 - `ACCESS_DEV_BYPASS` belongs only in `.dev.vars` for local development. Never put it in `wrangler.toml` or production.
@@ -44,7 +46,7 @@ Work so that a person can follow it later: explain what you're changing and why,
 
 ## Runtime patterns and conventions
 - **Bindings:** `env.DB` (D1), `env.IMAGES` (R2), `env.IMAGES_CACHE` (KV). Update `wrangler.toml` if you add one.
-- **KV keys:** `images-list` (JSON array of filenames) and `active-count` (text count), used by `getImagesList` and `getRandomImage`.
+- **KV keys:** `active-count` (text count) used by `getRandomImage`; `images-list` (JSON array of filenames) is still written by the sync but no longer served (`/images.json` was retired 2026-12-04).
 - **DB access:** `env.DB.prepare(...).all()/first()/run()` with inline SQL. Prefer indexed lookups. For random rows, avoid `ORDER BY RANDOM()`: read the count (from KV if possible), then `SELECT ... LIMIT 1 OFFSET X`.
 - **Uploads:** max 10 MB; MIME types `image/jpeg`, `image/png`, `image/gif`, `image/webp`, `image/avif` (`src/admin/upload.js`). Deduplication uses `images.file_hash`.
 - **Tag categories:** `content`, `character`, `creator`, `source`. Creating a `creator` tag also creates or links an `artists` row (`routes.js: createTag`).
