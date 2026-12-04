@@ -1,10 +1,13 @@
 // src/lib/visibility.js
 // One definition of "this image may be shown to the public", used by every
-// public path (random image, image list, image files, artist samples) so a
-// takedown applies everywhere at once.
+// public path (random image, image list, image files, gallery and profile
+// pages, the KV count) so a takedown applies everywhere at once.
 //
 // An image is public when it is active, its credited artist (if any) is
-// active, and none of its tags is hidden or deleted.
+// active, none of its tags is hidden or deleted, and no artist linked to one
+// of its creator tags is hidden or deleted. (An image can name several
+// artists through creator tags, but credit_id holds only one of them, so
+// hiding the others must be checked through artist_tags.)
 
 // FROM clause the condition below expects (aliases i, c, a)
 export const PUBLIC_IMAGE_FROM = `
@@ -20,6 +23,13 @@ export const PUBLIC_IMAGE_WHERE = `
     FROM image_tags it
     JOIN tags t ON it.tag_id = t.id
     WHERE t.status IN ('hidden', 'deleted')
+  )
+  AND i.id NOT IN (
+    SELECT it.image_id
+    FROM image_tags it
+    JOIN artist_tags at ON at.tag_id = it.tag_id
+    JOIN artists ha ON ha.id = at.artist_id
+    WHERE ha.status IN ('hidden', 'deleted')
   )`;
 
 // R2 keys look like "images/<hash>.<ext>"; nothing else is ever served
