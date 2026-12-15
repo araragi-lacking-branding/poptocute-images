@@ -135,15 +135,38 @@ function layout({ url, title, description = '', path, section = '', ogImage = ''
   </div>
 </body>
 </html>`;
-  const cache = status === 200 ? 'public, max-age=60' : 'public, max-age=30';
+  const cache = status === 200 ? 'public, max-age=60' : status >= 500 ? 'no-store' : 'public, max-age=30';
   return new Response(html, { status, headers: { ...PAGE_HEADERS, 'Cache-Control': cache } });
 }
 
 function notFound(url, what = 'page') {
+  const why = what === 'page'
+    ? "There's no page at this address. The link may be old, or mistyped."
+    : `That ${escapeHtml(what)} doesn't exist (or isn't public).`;
   return layout({
     url, path: url.pathname, status: 404, title: `not found · ${SITE_TITLE}`,
-    body: `<h1>Nothing here</h1><p class="empty">That ${escapeHtml(what)} doesn't exist (or isn't public).</p>`,
+    body: `<h1>Nothing here</h1><p class="empty">${why}</p>
+      <p class="links"><a href="/">see a random image →</a></p>`,
   });
+}
+
+function serverError(url) {
+  return layout({
+    url, path: url.pathname, status: 500, title: `error · ${SITE_TITLE}`,
+    body: `<h1>Something went wrong</h1><p class="empty">That's on our side, not yours. Please try again in a moment.</p>
+      <p class="links"><a href="/">see a random image →</a></p>`,
+  });
+}
+
+// The site's own error pages, for every address with no page of its own
+// (src/index.js). Same look and CSP as these pages, and no database reads, so
+// bots probing random addresses cost nothing extra.
+export function notFoundPage(url, what = 'page') {
+  return notFound(url, what);
+}
+
+export function errorPage(url) {
+  return serverError(url);
 }
 
 const safeHttp = (u) => (/^https?:\/\//i.test(String(u || '')) ? String(u) : null);
@@ -369,6 +392,6 @@ export async function handleGalleryRequest(request, env, url) {
     return kind === 'artist' ? await artistPage(env, url, name) : await tagPage(env, url, kind, name);
   } catch (error) {
     console.error('Gallery page error:', error);
-    return layout({ url, path: url.pathname, status: 500, title: `error · ${SITE_TITLE}`, body: '<h1>Something went wrong</h1><p class="empty">Please try again later.</p>' });
+    return serverError(url);
   }
 }
