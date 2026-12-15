@@ -4,7 +4,7 @@ import { validateMetadata, backfillMetadata } from './admin/metadata-sync.js';
 import { getRandomImage } from './handlers/random.js';
 import { verifyAccessRequest } from './lib/access.js';
 import { handleBlogRequest } from './blog/pages.js';
-import { handleGalleryRequest, isGalleryPath } from './gallery/pages.js';
+import { errorPage, handleGalleryRequest, isGalleryPath, notFoundPage } from './gallery/pages.js';
 import { isCrossSiteWrite, withAdminHeaders } from './lib/request-guards.js';
 import { escapeHtml } from './lib/html.js';
 import { CATEGORY_ROUTES } from './gallery/data.js';
@@ -16,7 +16,99 @@ import { PUBLIC_IMAGE_FROM, PUBLIC_IMAGE_WHERE, isImageKey, isImagePublic } from
 export default {
   async fetch(request, env, _ctx) {
     const url = new URL(request.url);
+    try {
+      return await route(request, env, url);
+    } catch (error) {
+      // Without this, visitors would see Cloudflare's own "Error 1101" page
+      console.error('Unhandled error:', error);
+      return failureResponse(request, url);
+    }
+  },
 
+  /**
+   * Scheduled event handler for Cron Triggers
+   * Runs daily at 3 AM UTC
+   * - Syncs KV cache with D1 data
+   * - Validates metadata completeness
+   * - Auto-backfills missing metadata (small batches)
+   */
+  async scheduled(event, env, _ctx) {
+    console.log('Scheduled maintenance triggered at', new Date().toISOString());
+
+    try {
+      // 1. Sync KV cache with D1 data
+      const syncResult = await syncKVCache(env);
+      console.log(`✅ KV sync completed: ${syncResult.count} images synced at ${syncResult.timestamp}`);
+
+      // 2. Validate metadata completeness
+      const validation = await validateMetadata(env);
+      console.log(`📊 Metadata validation: ${validation.needsBackfill} images need backfill`);
+      console.log(`   - Dimensions: ${validation.coverage.dimensions}`);
+      console.log(`   - Format: ${validation.coverage.format}`);
+      console.log(`   - Color Space: ${validation.coverage.colorSpace}`);
+
+      // 3. Auto-backfill all images missing metadata
+      if (validation.needsBackfill > 0) {
+        console.log(`🔄 Starting metadata backfill for ${validation.needsBackfill} images...`);
+        const backfillResult = await backfillMetadata(env, {
+          dryRun: false,
+          limit: undefined, // No limit - process all missing metadata
+          forceAll: false
+        });
+        console.log(`✅ Backfill completed: ${backfillResult.updated} images updated`);
+
+        if (backfillResult.failed > 0) {
+          console.warn(`⚠️  ${backfillResult.failed} images failed to process`);
+        }
+      }
+
+    } catch (error) {
+      console.error('❌ Scheduled maintenance failed:', error);
+      // Don't throw - we don't want to mark the scheduled event as failed
+    }
+  }
+};
+
+// ============================================
+// ERROR RESPONSES
+// ============================================
+
+// A browser opening an address gets the site's own page; image tags, scripts
+// and bots get short plain text (cheap for bots probing random addresses).
+// Vary: Accept keeps a cached plain answer from being shown to a browser tab.
+function wantsPage(request) {
+  return (request.headers.get('Accept') || '').includes('text/html');
+}
+
+function notFoundResponse(request, url, { what = 'page', text = 'Not Found' } = {}) {
+  const res = wantsPage(request)
+    ? notFoundPage(url, what)
+    : new Response(text, {
+      status: 404,
+      headers: { 'Content-Type': 'text/plain; charset=UTF-8', 'Cache-Control': 'public, max-age=60' },
+    });
+  res.headers.set('Vary', 'Accept');
+  return res;
+}
+
+function failureResponse(request, url) {
+  const noStore = { 'Cache-Control': 'no-store' };
+  if (url.pathname.startsWith('/api/')) {
+    return new Response(JSON.stringify({ error: 'Internal server error' }), {
+      status: 500, headers: { 'Content-Type': 'application/json', ...noStore },
+    });
+  }
+  if (wantsPage(request) && !url.pathname.startsWith('/admin')) {
+    return errorPage(url);
+  }
+  return new Response('Internal Server Error', { status: 500, headers: { 'Content-Type': 'text/plain', ...noStore } });
+}
+
+// ============================================
+// ROUTING
+// ============================================
+
+async function route(request, env, url) {
     // www is an alias: send visitors to the bare domain (path and query kept)
     if (url.hostname === 'www.cutetopop.com') {
       url.hostname = 'cutetopop.com';
@@ -83,58 +175,16 @@ export default {
     if (url.pathname.startsWith('/images/') || url.pathname.includes('/cdn-cgi/image/')) {
       return servePublicImage(request, env, url);
     }
-    
-    // Fall back to static assets
-    if (env.ASSETS) {
-      return env.ASSETS.fetch(request);
-    }
-    
-    return new Response('Not Found', { status: 404 });
-  },
 
-  /**
-   * Scheduled event handler for Cron Triggers
-   * Runs daily at 3 AM UTC
-   * - Syncs KV cache with D1 data
-   * - Validates metadata completeness
-   * - Auto-backfills missing metadata (small batches)
-   */
-  async scheduled(event, env, _ctx) {
-    console.log('Scheduled maintenance triggered at', new Date().toISOString());
-    
-    try {
-      // 1. Sync KV cache with D1 data
-      const syncResult = await syncKVCache(env);
-      console.log(`✅ KV sync completed: ${syncResult.count} images synced at ${syncResult.timestamp}`);
-      
-      // 2. Validate metadata completeness
-      const validation = await validateMetadata(env);
-      console.log(`📊 Metadata validation: ${validation.needsBackfill} images need backfill`);
-      console.log(`   - Dimensions: ${validation.coverage.dimensions}`);
-      console.log(`   - Format: ${validation.coverage.format}`);
-      console.log(`   - Color Space: ${validation.coverage.colorSpace}`);
-      
-      // 3. Auto-backfill all images missing metadata
-      if (validation.needsBackfill > 0) {
-        console.log(`🔄 Starting metadata backfill for ${validation.needsBackfill} images...`);
-        const backfillResult = await backfillMetadata(env, { 
-          dryRun: false, 
-          limit: undefined, // No limit - process all missing metadata
-          forceAll: false 
-        });
-        console.log(`✅ Backfill completed: ${backfillResult.updated} images updated`);
-        
-        if (backfillResult.failed > 0) {
-          console.warn(`⚠️  ${backfillResult.failed} images failed to process`);
-        }
-      }
-      
-    } catch (error) {
-      console.error('❌ Scheduled maintenance failed:', error);
-      // Don't throw - we don't want to mark the scheduled event as failed
+    // Static files in public/ are normally served before the Worker runs; this
+    // catches the rest (trailing-slash redirects and the like). Anything still
+    // unmatched gets the site's own "not found" page.
+    if (env.ASSETS) {
+      const asset = await env.ASSETS.fetch(request);
+      if (asset.status !== 404) return asset;
     }
-  }
-};
+    return notFoundResponse(request, url);
+}
 
 // ============================================
 // IMAGE FILES (R2)
@@ -151,10 +201,8 @@ async function servePublicImage(request, env, url) {
   // /images/abc.png, or /cdn-cgi/image/format=webp/images/abc.png (Image Resizing)
   const match = url.pathname.match(/\/(images\/[^/]+)$/);
   const key = match ? match[1] : null;
-  const notFound = () => new Response('Image not found', {
-    status: 404,
-    headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'public, max-age=60' },
-  });
+  // A removed image's link opened in a tab gets the site page; <img> loads get text
+  const notFound = () => notFoundResponse(request, url, { what: 'image', text: 'Image not found' });
   if (!isImageKey(key)) return notFound();
 
   try {
