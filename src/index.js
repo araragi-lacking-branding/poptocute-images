@@ -1177,6 +1177,7 @@ async function serveMainPage(env) {
           <a href="/series">series</a> ·
           <a href="/characters">characters</a> ·
           <a href="/blog">blog</a> ·
+          <a href="/guide">for artists</a> ·
           <a href="mailto:lambda@cutetopop.com">contact</a> ·
           <a href="https://github.com/araragi-lacking-branding/poptocute-images" target="_blank" rel="noopener noreferrer">GitHub</a>
         </div>

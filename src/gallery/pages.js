@@ -7,6 +7,7 @@
 //   /series/<name>, /character/<name>, /tag/<name>
 //                         one tag: description, related tags, its images
 //   /image/<id>           one image: full credits, license, tags
+//   /guide                the guide for artists (fixed text, src/gallery/guide.js)
 // Lists page 24 images at a time (?page=N) and link only resized thumbnails;
 // the image page links a screen-sized copy, not the uploaded original (which
 // stays reachable at /images/<file>; see src/lib/image-urls.js).
@@ -17,6 +18,7 @@ import { WIDTHS, resizedSrc, srcPair } from '../lib/image-urls.js';
 import {
   PAGE_SIZE, artistHref, getArtist, getImage, getTag, getUnlinkedCreatorTag, listArtists, listImages, listTags, relatedTags, tagHref,
 } from './data.js';
+import { GUIDE_DESCRIPTION, GUIDE_PATH, GUIDE_STYLES, GUIDE_TITLE, guideBody } from './guide.js';
 
 const SITE_TITLE = '*cute* and *pop*';
 const CONTACT = 'lambda@cutetopop.com';
@@ -98,7 +100,7 @@ const STYLES = `
   .note a { color: #4ecdc4; }
   footer { margin-top: 4rem; text-align: center; font-size: 0.75rem; color: #999; }
   footer a { color: #999; text-decoration: none; }
-`;
+${GUIDE_STYLES}`;
 
 function layout({ url, title, description = '', path, section = '', ogImage = '', body, status = 200 }) {
   const canonical = `${url.origin}${path}`;
@@ -129,7 +131,8 @@ function layout({ url, title, description = '', path, section = '', ogImage = ''
     ${body}
     <footer>
       <a href="/">random image</a> · <a href="/artists">artists</a> · <a href="/series">series</a> ·
-      <a href="/characters">characters</a> · <a href="/blog">blog</a> · <a href="mailto:${CONTACT}">contact</a> ·
+      <a href="/characters">characters</a> · <a href="/blog">blog</a> · <a href="${GUIDE_PATH}">for artists</a> ·
+      <a href="mailto:${CONTACT}">contact</a> ·
       <a href="https://github.com/araragi-lacking-branding/poptocute-images" rel="noopener noreferrer">GitHub</a>
     </footer>
   </div>
@@ -369,8 +372,17 @@ async function imagePage(env, url, id) {
 const INDEX = /^\/(artists|series|characters)\/?$/;
 const ITEM = /^\/(artist|series|character|tag|image)\/([^/]+)\/?$/;
 
+const GUIDE = /^\/guide\/?$/;
+
 export function isGalleryPath(pathname) {
-  return INDEX.test(pathname) || ITEM.test(pathname);
+  return INDEX.test(pathname) || ITEM.test(pathname) || GUIDE.test(pathname);
+}
+
+function guidePage(url) {
+  return layout({
+    url, title: `${GUIDE_TITLE} · ${SITE_TITLE}`, description: GUIDE_DESCRIPTION,
+    path: GUIDE_PATH, body: guideBody(),
+  });
 }
 
 export async function handleGalleryRequest(request, env, url) {
@@ -378,6 +390,7 @@ export async function handleGalleryRequest(request, env, url) {
     return new Response('Method Not Allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
   }
   try {
+    if (GUIDE.test(url.pathname)) return guidePage(url);
     const index = url.pathname.match(INDEX);
     if (index) {
       return index[1] === 'artists' ? await artistsIndex(env, url) : await tagIndex(env, url, index[1] === 'series' ? 'series' : 'character');

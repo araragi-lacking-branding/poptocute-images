@@ -101,6 +101,7 @@ function page({ title, description = '', body, origin = '', status = 200, cache 
     ${body}
     <footer>
       <a href="/">random image</a> · <a href="/blog">blog</a> · <a href="/blog/feed.xml">feed</a> ·
+      <a href="/guide">for artists</a> ·
       <a href="https://github.com/araragi-lacking-branding/poptocute-images" rel="noopener noreferrer">GitHub</a>
     </footer>
   </div>
