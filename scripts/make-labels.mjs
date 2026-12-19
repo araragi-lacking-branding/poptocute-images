@@ -1,5 +1,5 @@
 // Builds the cutetopop label SVGs (white monospace text + outline star on a black box),
-// the overlay the site's early test images used. Usage: node scripts/make-labels.mjs docs/brand
+// the overlay the site's early test images used. Usage: node scripts/make-labels.mjs public/guide-files
 // (PNGs: render each SVG at 2x, e.g. headless Edge --screenshot --force-device-scale-factor=2)
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
