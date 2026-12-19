@@ -31,8 +31,9 @@ If anything here is unclear, email **lambda@cutetopop.com** or message
 
 ## Site materials
 
-The site's running joke is a little black label, **cute pop ☆ cute witch**, pasted over a name or a line of text
-like a gag edit. You're welcome (never required) to work it into your piece. Free to use for cutetopop art:
+The site's signature is a little black label, **cute pop ☆ cute witch**: text on cute and pop things, inspired by
+a couple of lines from Lambdadelta in *Umineko*. (It started out pasted over names and lines of text in panels and
+screenshots.) You're welcome, never required, to work it into your piece. Free to use for cutetopop art:
 
 | | SVG | PNG |
 |---|---|---|
@@ -43,6 +44,9 @@ like a gag edit. You're welcome (never required) to work it into your piece. Fre
 The site's banners in that style: [cute pop ☆ cute witch](../local-samples/cute%20pop%20cute%20witch%20banner%20low.jpg)
 (wide) and [short](../local-samples/cute%20pop%20cute%20witch%20text.jpg). The label uses a plain Japanese
 monospace font (MS Gothic or similar), white on black; the SVGs fall back to any monospace font.
+
+**See the idea:** [concept sheet](concept/concept-sheet.png): eight pictures from the site's early test set with
+the label on them, in colour and black and white. They are not our art; they're there only to show the idea.
 
 ## Files
 
