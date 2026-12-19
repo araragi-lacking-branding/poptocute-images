@@ -5,14 +5,20 @@ like, what files work best, what we need to credit you properly, and what we pro
 licence terms for commissions are agreed with you separately.
 
 cutetopop is a small, non-commercial art site in the spirit of the 2000s web: one image at a time, with credits,
-plus artist, series and character pages. There are no ads, no sales and no outside money. If anything here is
-unclear, email **lambda@cutetopop.com**.
+plus artist, series and character pages. There are no ads, no sales and no outside money.
+
+We pay fairly for commissions. Volunteered pieces are very welcome too, but we'd still like to pay you for your
+time, so just tell us if you'd like to be paid.
+
+If anything here is unclear, email **lambda@cutetopop.com** or message
+[@cutetopop on X](https://x.com/cutetopop).
 
 ## The look
 
 - **Theme:** cute and pop, in whatever way that means to you. Original characters and fan art are both welcome;
   fan art is tagged with its series and characters.
-- **All ages:** please keep pieces safe for a general audience.
+- **Rating:** anything short of explicit (18+) work. Safe for work, even if it might earn a funny look.
+- **Nothing hateful:** no work that mocks or demeans people for who they are.
 - **The page around your art** is plain: a white background, dark grey text, and small accents in teal, pink, mint
   and peach. Your piece doesn't need to match it; it is the only thing on the page.
 - **Your art is always shown whole, never cropped.**
@@ -22,6 +28,21 @@ unclear, email **lambda@cutetopop.com**.
 - **Signatures** are welcome. Please leave large watermarks across the art off: your name and links are shown
   beside every copy of the piece.
 - **Hand-made art only:** please don't send work made with AI image generators.
+
+## Site materials
+
+The site's running joke is a little black label, **cute pop ☆ cute witch**, pasted over a name or a line of text
+like a gag edit. You're welcome (never required) to work it into your piece. Free to use for cutetopop art:
+
+| | SVG | PNG |
+|---|---|---|
+| ![cute pop ☆ cute witch](brand/label-cute-pop-cute-witch.png) | [SVG](brand/label-cute-pop-cute-witch.svg) | [PNG](brand/label-cute-pop-cute-witch.png) |
+| ![cute ☆ pop](brand/label-cute-pop.png) | [SVG](brand/label-cute-pop.svg) | [PNG](brand/label-cute-pop.png) |
+| ![pop ☆ cute](brand/label-pop-cute.png) | [SVG](brand/label-pop-cute.svg) | [PNG](brand/label-pop-cute.png) |
+
+The site's banners in that style: [cute pop ☆ cute witch](../local-samples/cute%20pop%20cute%20witch%20banner%20low.jpg)
+(wide) and [short](../local-samples/cute%20pop%20cute%20witch%20text.jpg). The label uses a plain Japanese
+monospace font (MS Gothic or similar), white on black; the SVGs fall back to any monospace font.
 
 ## Files
 
@@ -62,4 +83,7 @@ link there), and you get your own artist page listing all your work on the site.
 
 ## Contact
 
-lambda@cutetopop.com: questions, takedowns, corrections to your credit, or anything else.
+- Email: lambda@cutetopop.com
+- X: [@cutetopop](https://x.com/cutetopop)
+
+Questions, takedowns, corrections to your credit, or anything else.
