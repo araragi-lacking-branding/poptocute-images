@@ -10,6 +10,7 @@ import { escapeHtml } from './lib/html.js';
 import { CATEGORY_ROUTES } from './gallery/data.js';
 import { artistLinks } from './lib/artist-links.js';
 import { BODY_TEXT_CSS, fontHead } from './lib/fonts.js';
+import { REMOVAL_TEMPLATE } from './lib/removal-mail.js';
 import { PUBLIC_IMAGE_FROM, PUBLIC_IMAGE_WHERE, isImageKey, isImagePublic } from './lib/visibility.js';
 
 // src/index.js - Worker with Image Transformations via fetch
@@ -630,16 +631,17 @@ async function serveMainPage(env) {
 
         /* The box takes the image's own shape (--ar = width / height, set from
            the image data) and is the largest such box that fits the area, so the
-           tag overlay lines up with the picture's edges. */
+           tag overlay lines up with the picture's edges. It never grows past the
+           image's own width (--iw): enlarging a small image only blurs it. */
         .image-container {
           --ar: 1.3333;
           position: relative;
           aspect-ratio: var(--ar);
           /* Fallback for browsers without container units */
           width: 100%;
-          max-width: 1200px;
+          max-width: min(1200px, var(--iw, 1200px));
           max-height: 100%;
-          width: min(100cqw, 100cqh * var(--ar), 1200px);
+          width: min(100cqw, 100cqh * var(--ar), 1200px, var(--iw, 1200px));
           background: #f5f5f5;
           border-radius: 12px;
           overflow: hidden;
@@ -1138,7 +1140,7 @@ async function serveMainPage(env) {
       <div class="main-content">
         <div class="image-container" ${
           Number(initialImageData?.width) > 0 && Number(initialImageData?.height) > 0
-            ? `style="--ar: ${(Number(initialImageData.width) / Number(initialImageData.height)).toFixed(4)};"`
+            ? `style="--ar: ${(Number(initialImageData.width) / Number(initialImageData.height)).toFixed(4)}; --iw: ${Number(initialImageData.width)}px;"`
             : ''
         }>
           <div class="loading" aria-live="polite">Loading...</div>
@@ -1179,6 +1181,7 @@ async function serveMainPage(env) {
           <a href="/blog">blog</a> ·
           <a href="/guide">for artists</a> ·
           <a href="mailto:lambda@cutetopop.com">contact</a> ·
+          <a id="removalLink" href="mailto:lambda@cutetopop.com?subject=Removal%20request" data-template="${REMOVAL_TEMPLATE.replaceAll('&', '&amp;')}">request removal</a> ·
           <a href="https://github.com/araragi-lacking-branding/poptocute-images" target="_blank" rel="noopener noreferrer">GitHub</a>
         </div>
       </div>
@@ -1424,6 +1427,7 @@ async function serveMainPage(env) {
               // Give the box the image's shape before it loads (no layout shift);
               // the CSS sizes it to fit the space left above the footer
               imageContainer.style.setProperty('--ar', (data.width / data.height).toFixed(4));
+              imageContainer.style.setProperty('--iw', Number(data.width) + 'px');
             }
 
             // Set alt text immediately
@@ -1560,6 +1564,14 @@ async function serveMainPage(env) {
               noTagsMsg.style.fontFamily = '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
               tagPreview.appendChild(noTagsMsg);
               expandBtn.style.display = 'none';
+            }
+
+            // "request removal" names the image on screen (text: src/lib/removal-mail.js)
+            const removalLink = document.getElementById('removalLink');
+            if (removalLink && Number(data.id) > 0) {
+              removalLink.href = removalLink.dataset.template
+                .replaceAll('__ID__', String(Number(data.id)))
+                .replaceAll('__FILE__', encodeURIComponent(data.filename.split('/').pop()));
             }
 
             // Display artist credit - always visible for transparency

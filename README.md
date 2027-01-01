@@ -18,16 +18,24 @@ However, I do intend this to be a critique, in the formal sense. Taking a hypoth
 
 # *art & attribution ethics*
 - We are currently using a small batch of images with a silly watermark to test. The goal is to delete and replace with attributed works as soon as possible.
-- Specifically: an attribution system does exist on the backend - to be moved to front - to allow proper crediting and display. A proper "remove" button should be coming as well to automate takedowns.
+- A proper "remove" button is coming to automate takedowns. Until then, "request removal" on the front page and on every image page opens an email with the image already filled in.
 - *if you would like an image taken down, email the project at lambda@cutetopop.com*. you don't have to be the owner, provide any proof, or anything else. Just send the filename (most should be the hash of the file) and it will be gone as soon as possible.
 - the only exception to the above would be for volunteered art to the project (unless revoked by the artist, obviously), licensed stock images, or similar. Even then, any good faith message would be taken incredibly serious, and I'd like to remove the work if any claim of ownership or attribution was in quest.
 
 # *funding, cost, and use disclosures / ethics*
 - There is absolutely no outside money coming into this project. There are no ads or monetization. There is absolutely no plan to add anything like that. Minimizing tracking is also crucial.
 - We turned off Cloudflare observability. They'll still probably track you, but not as much. We're trying to reduce any non-essential tracking.
+- What is still there, because the site runs through Cloudflare (checked January 1, 2027):
+  - **A page view counter** (Cloudflare Web Analytics). It counts visits and page speed. Cloudflare says it uses no cookies and doesn't fingerprint visitors.
+  - **Being the nameserver and CDN.** Every visit goes through Cloudflare, so they see your IP address, browser and the page you asked for. We get totals and a log of blocked requests, not a record of each visitor.
+  - **Bot protection.** It runs a small Cloudflare script that watches for bot-like behavior while you're here, and sets two cookies: `cf_clearance` (lasts up to a year) and `__cf_ob` (gone when you close the browser). It can also set `__cf_bm` (30 minutes). This is part of what keeps scrapers and AI bots off the art.
+  - **Connection error reports.** If your browser can't reach the site, it may tell Cloudflare. They say they keep the network, country and metro area, not the IP address.
 - If that changes, it will be disclosed immediately. It is against the ethos of the project however, and the site concept is purposefully pretty meaningless in the modern internet to avoid abuse.
 - If you see a change or anything not aligning to the above, please let me know - lambda@cutetopop.com. Given the nature of the build concept, it is very possible for items to be injected or added unknowingly by the model.
-- Costs should be minimal (currently only the domain registration), primarily using Cloudflare and GitHub for all services. I'll update services as they change, but everything currently is running off of Cloudflare D1 / R2 / KV / Workers and right here.
+- Costs so far are the domain registration and $150 for commissioned art:
+  - Sengoku Nadeko (Monogatari), half body: $25, plus a $25 VGen "boost" as thanks for the work
+  - Yotsugi Ononoki (Monogatari), half body: $25, plus a $75 VGen "boost" as thanks for the work
+- Other costs should be minimal, primarily using Cloudflare and GitHub for all services. I'll update services as they change, but everything currently is running off of Cloudflare D1 / R2 / KV / Workers and right here.
 - For AI usage, Claude from Anthropic is currently in use. Prior to GitHub, I coded the original image services as a local test, then asked ChatGPT to rebuild it entirely. Then it went up here. I don't see much of my code there, so let's say it's all AI at this point besides a couple manual fixes.
 - The email for the site is hosted via Proton, though this was not specific to this project. 
 

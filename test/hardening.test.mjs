@@ -259,8 +259,8 @@ test('main page: image box gets a numeric shape, page script compiles, tags open
   const { env } = makeEnv();
   env.DB.raw.exec('UPDATE images SET width = 800, height = 1200');
   const html = await (await call(env, '/')).text();
-  // --ar comes from the database; only a plain number may reach the style attribute
-  assert.match(html, /class="image-container" style="--ar: 0\.6667;"/);
+  // --ar and --iw come from the database; only plain numbers may reach the style attribute
+  assert.match(html, /class="image-container" style="--ar: 0\.6667; --iw: 800px;"/, "never drawn wider than the image itself");
   assert.ok(html.includes('container-type: size'), 'image fits the space left above the footer');
   for (const [, s] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new vm.Script(s);
   // One tap (a click) toggles the tags; the old timed double-tap on touchend is gone
