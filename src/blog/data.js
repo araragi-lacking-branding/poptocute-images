@@ -1,11 +1,12 @@
 // src/blog/data.js
 // D1 access for the blog: posts, post_tags, and lookups into the main tag tables.
 //
-// Public reads only ever return published posts and active tags, so hiding or
-// deleting a tag (e.g. for a takedown) removes it from every blog page as well.
+// Public reads only ever return published posts and public tags (the site-wide
+// PUBLIC_TAG_WHERE rule), so hiding or deleting a tag, or the artist it names
+// (e.g. for a takedown), removes it from every blog page as well.
 
 import { isValidSlug, slugify, normalizeTagName, stripControlChars } from '../lib/markdown.js';
-import { PUBLIC_IMAGE_FROM, PUBLIC_IMAGE_WHERE } from '../lib/visibility.js';
+import { PUBLIC_IMAGE_FROM, PUBLIC_IMAGE_WHERE, PUBLIC_TAG_WHERE } from '../lib/visibility.js';
 
 export const POST_STATUSES = ['draft', 'published', 'hidden'];
 export const LIMITS = { title: 200, summary: 500, body: 100_000, tags: 50, refs: 50 };
@@ -53,7 +54,8 @@ export async function getPublishedPost(env, slug) {
   return post ?? null;
 }
 
-// Active tags on each post, in category order (content, character, creator, source)
+// Public tags on each post, in category order (content, character, creator,
+// source). includeInactive (admin) returns every attached tag.
 export async function attachTags(env, posts, { includeInactive = false } = {}) {
   for (const p of posts) p.tags = [];
   if (!posts.length) return posts;
@@ -67,7 +69,7 @@ export async function attachTags(env, posts, { includeInactive = false } = {}) {
       FROM post_tags pt
       JOIN tags t ON t.id = pt.tag_id
       JOIN tag_categories tc ON tc.id = t.category_id
-      WHERE pt.post_id IN (${chunk.map(() => '?').join(', ')}) ${includeInactive ? '' : `AND t.status = 'active'`}
+      WHERE pt.post_id IN (${chunk.map(() => '?').join(', ')}) ${includeInactive ? '' : `AND ${PUBLIC_TAG_WHERE}`}
       ORDER BY tc.sort_order, t.name
     `).bind(...chunk).all();
     for (const row of results) {
@@ -78,7 +80,7 @@ export async function attachTags(env, posts, { includeInactive = false } = {}) {
   return posts;
 }
 
-// Resolve [[tag]] references from a post body against active tags in one query.
+// Resolve [[tag]] references from a post body against public tags in one query.
 // An un-prefixed name that exists in several categories resolves to the first
 // category in sort order; [[creator:name]] picks one explicitly.
 export async function resolveTagRefs(env, refs) {
@@ -88,7 +90,7 @@ export async function resolveTagRefs(env, refs) {
   const { results } = await env.DB.prepare(`
     SELECT t.name, t.display_name, tc.name AS category
     FROM tags t JOIN tag_categories tc ON tc.id = t.category_id
-    WHERE t.status = 'active' AND LOWER(t.name) IN (${names.map(() => '?').join(', ')})
+    WHERE ${PUBLIC_TAG_WHERE} AND LOWER(t.name) IN (${names.map(() => '?').join(', ')})
     ORDER BY tc.sort_order
   `).bind(...names).all();
   for (const row of results) {
@@ -110,7 +112,7 @@ export async function getPublicTag(env, category, name) {
   const tag = await env.DB.prepare(`
     SELECT t.id, t.name, t.display_name, t.description, tc.name AS category, tc.display_name AS category_display
     FROM tags t JOIN tag_categories tc ON tc.id = t.category_id
-    WHERE tc.name = ? AND LOWER(t.name) = ? AND t.status = 'active'
+    WHERE tc.name = ? AND LOWER(t.name) = ? AND ${PUBLIC_TAG_WHERE}
   `).bind(category, normalizeTagName(name)).first();
   if (!tag) return null;
 

@@ -150,6 +150,45 @@ test('tag pages: attribution for creator tags, counts that respect hidden tags',
   }
 });
 
+test('hiding or deleting an artist removes their creator tag from every blog page', async () => {
+  const { env, adminEnv } = makeEnv();
+  env.DB.raw.exec(`
+    INSERT INTO artists (id, name, display_name) VALUES (2, 'example-artist', 'Example Artist');
+    INSERT INTO tags (id, name, display_name, description, category_id) VALUES
+      (5, 'example-artist', 'Example Artist', 'Draws examples', 3);
+    INSERT INTO artist_tags (artist_id, tag_id) VALUES (2, 5);`);
+  await admin(adminEnv, 'POST', '/posts', {
+    title: 'Credits', body: 'By [[example-artist]] and [[creator:studio-shaft]].', status: 'published', tag_ids: [1, 3, 5],
+  });
+  const tagPath = '/blog/tag/creator/example-artist';
+  const pages = ['/blog', '/blog/credits', '/blog/tag/content/seifuku', '/blog/feed.xml'];
+
+  // While the artist is public, the tag shows everywhere
+  assert.equal((await get(env, tagPath)).res.status, 200);
+  for (const path of pages) assert.ok((await get(env, path)).text.includes('Example Artist'), path);
+
+  for (const status of ['hidden', 'deleted']) {
+    env.DB.raw.prepare('UPDATE artists SET status = ? WHERE id = 2').run(status);
+    const tag = await get(env, tagPath);
+    assert.equal(tag.res.status, 404, status);
+    assert.ok(!tag.text.includes('Example Artist') && !tag.text.includes('Draws examples'), status);
+    for (const path of pages) {
+      const { res, text } = await get(env, path);
+      assert.equal(res.status, 200, path);
+      assert.ok(!text.includes('Example Artist'), `${status}: name on ${path}`);
+      assert.ok(!text.includes(tagPath), `${status}: link on ${path}`);
+      assert.ok(text.includes('Studio SHAFT'), `${status}: other tags stay on ${path}`);
+    }
+  }
+  // Admins still see the tag on the post, so they can edit it
+  const { data } = await admin(adminEnv, 'GET', '/posts');
+  assert.ok(data.posts[0].tags.some((t) => t.id === 5));
+
+  // Showing the artist again brings it back
+  env.DB.raw.exec(`UPDATE artists SET status = 'active' WHERE id = 2`);
+  assert.equal((await get(env, tagPath)).res.status, 200);
+});
+
 test('admin API validation and errors', async () => {
   const { adminEnv } = makeEnv();
   assert.equal((await admin(adminEnv, 'POST', '/posts', { body: 'no title' })).status, 400);
