@@ -32,6 +32,18 @@ export const PUBLIC_IMAGE_WHERE = `
     WHERE ha.status IN ('hidden', 'deleted')
   )`;
 
+// A tag may be shown by name when it is active and is not the creator tag of a
+// hidden or deleted artist. (Hiding an artist leaves their tag's own status
+// alone, so checking t.status is not enough.) Expects the tags table as alias t.
+export const PUBLIC_TAG_WHERE = `
+  t.status = 'active'
+  AND NOT EXISTS (
+    SELECT 1
+    FROM artist_tags pat
+    JOIN artists pha ON pha.id = pat.artist_id
+    WHERE pat.tag_id = t.id AND pha.status IN ('hidden', 'deleted')
+  )`;
+
 // R2 keys look like "images/<hash>.<ext>"; nothing else is ever served
 export function isImageKey(key) {
   return typeof key === 'string' && /^images\/[A-Za-z0-9_-]{1,100}\.[A-Za-z0-9]{1,5}$/.test(key) && !key.includes('..');
