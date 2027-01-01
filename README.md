@@ -43,8 +43,8 @@ A small random-image site at **https://cutetopop.com**, with tagging and artist 
 
 ## Current state
 
-- **What's live:** four test banners (the "silly watermark" images above), shown at random. Every other image was removed from the site and from Cloudflare storage in October 2026.
-- **Attribution data stays:** the tag, credit and artist records (46 tags, 22 credits, 12 artists) are kept for when attributed works replace the test images.
+- **What's live:** a small set of images shown at random: four test banners (the "silly watermark" images above) and the first attributed artworks. The earlier unattributed images were removed from the site and from Cloudflare storage in October 2026.
+- **Attribution data:** tag, credit and artist records are kept for the live images and for the works that will replace the test banners. Current totals: `/api/stats`.
 - **Admin:** an image and artist management UI at `/admin`, for the maintainer only.
 - **Blog:** short posts at `/blog`, linked from the main page's footer. Posts are tagged with the same tags as the images, and `[[tag]]` in a post links to that tag's page. Written at `/admin/blog`.
 
@@ -92,7 +92,7 @@ A small random-image site at **https://cutetopop.com**, with tagging and artist 
 | `/blog/tag/<category>/<name>` | A tag from the main tag tables: its visible image count, the credited artist for creator tags, and the posts about it |
 | `/blog/feed.xml` | Atom feed of the latest 20 posts |
 
-Only published posts and active tags appear. Hiding a tag removes it from every blog page too.
+Only published posts and active tags appear. Hiding a tag, or the artist a creator tag names, removes it from every blog page too. Text typed into a post is not changed.
 
 **Profiles** (public HTML pages, same rules as the blog: server-rendered, no JavaScript of our own):
 
@@ -157,7 +157,7 @@ node scripts/backup-d1.mjs --restore-local backups/d1/<file>.sql   # load a dump
 - Exports only read production, so a read-only API token is enough.
 - Each run appends a line to `<out>/backup-log.txt` and records its outcome in `backups/backup-d1-last-run.txt`. `backups/` is gitignored.
 - D1 exports can list a table before a table its foreign keys point at. The script's restore creates every table first, then loads the dump unchanged.
-- Takedowns: when an image is removed from the site, also remove it from the off-site copies.
+- Takedowns: the work comes off the site. The private off-site backup, which is never online, keeps a copy marked as taken down in case of a mistake. That copy is deleted too when the owner asks, and for explicit material or safety reasons. This is the same rule artists read at [/guide](https://cutetopop.com/guide).
 
 ## Data model
 
@@ -190,7 +190,7 @@ src/
 test/                        offline node:test suites (npm test)
 scripts/                     backup, KV sync, metadata backfill, and local test/monitoring helpers
 migrations/                  D1 schema migrations
-docs/                        API Shield notes (api.md), attribution ethics (ethics.md)
+docs/                        API Shield notes (api.md), artist profile notes (ethics.md)
 .github/                     CI workflow, Dependabot config
 AGENTS.md                    rules for AI agents working here (CLAUDE.md points to it)
 wrangler.toml                Worker config: bindings, routes, cron, Access identifiers
