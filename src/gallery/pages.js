@@ -15,13 +15,13 @@
 import { escapeHtml } from '../lib/html.js';
 import { BODY_TEXT_CSS, DISPLAY_TEXT_CSS, fontHead } from '../lib/fonts.js';
 import { WIDTHS, resizedSrc, srcPair } from '../lib/image-urls.js';
+import { CONTACT, fileLabel, removalMailto } from '../lib/removal-mail.js';
 import {
   PAGE_SIZE, artistHref, getArtist, getImage, getTag, getUnlinkedCreatorTag, listArtists, listImages, listTags, relatedTags, tagHref,
 } from './data.js';
 import { GUIDE_DESCRIPTION, GUIDE_PATH, GUIDE_STYLES, GUIDE_TITLE, guideBody } from './guide.js';
 
 const SITE_TITLE = '*cute* and *pop*';
-const CONTACT = 'lambda@cutetopop.com';
 
 // As the blog: no scripts of our own (only Cloudflare Web Analytics), images,
 // fonts and styles from this site only, no forms, no framing.
@@ -362,8 +362,11 @@ async function imagePage(env, url, id) {
       ${credits}
       ${image.tags.length ? `<h2>Tags</h2>${tagList(image.tags)}` : ''}
       ${facts ? `<h2>Details</h2><dl class="facts">${facts}</dl>` : ''}
-      <p class="note">Is this your work? To correct the credit or have it removed,
-        <a href="mailto:${CONTACT}?subject=${encodeURIComponent(`About image ${image.id}`)}">write to us</a>; we act on every request.</p>`,
+      <p class="note">Is this your work, or is the credit wrong?
+        <a href="mailto:${CONTACT}?subject=${encodeURIComponent(`About image ${image.id}`)}">Write to us</a>.</p>
+      <p class="note">Want this image taken down? <a href="${escapeHtml(removalMailto(image))}">Request removal</a>: it opens an
+        email with the file name filled in. You don't have to be the owner or give a reason, and we act on every request.
+        No mail app? Write to ${CONTACT} about file <code>${escapeHtml(fileLabel(image.filename))}</code>.</p>`,
   });
 }
 

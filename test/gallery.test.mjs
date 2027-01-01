@@ -239,6 +239,33 @@ test('only GET and HEAD; unrelated paths are not taken over', async () => {
   assert.equal((await call(env, '/image/1', { method: 'HEAD' })).status, 200);
 });
 
+test('"request removal" opens an email that already names the image, on the image page and the home page', async () => {
+  const env = makeEnv();
+  const check = (href) => {
+    const url = new URL(href);
+    assert.equal(url.protocol + url.pathname, 'mailto:lambda@cutetopop.com');
+    assert.equal(url.searchParams.get('subject'), 'Removal request: image 1');
+    const body = url.searchParams.get('body');
+    for (const part of ['File: aaaa000000000001.png', 'Page: https://cutetopop.com/image/1']) assert.ok(body.includes(part), part);
+    assert.ok(!body.includes('__'), 'no placeholder left');
+  };
+  const unescape = (s) => s.replaceAll('&amp;', '&');
+
+  const image = (await html(env, '/image/1')).text;
+  check(unescape(image.match(/<a href="([^"]+)">Request removal<\/a>/)[1]));
+  assert.ok(image.includes('<code>aaaa000000000001.png</code>'), 'file name readable without a mail app');
+
+  // The home page script fills the template the same way
+  const home = (await html(env, '/')).text;
+  const link = home.match(/<a id="removalLink" href="([^"]+)" data-template="([^"]+)">request removal<\/a>/);
+  assert.equal(link[1], 'mailto:lambda@cutetopop.com?subject=Removal%20request', 'works before an image has loaded');
+  const start = home.indexOf("const removalLink = document.getElementById('removalLink');");
+  const code = home.slice(start, home.indexOf('// Display artist credit', start));
+  const el = { dataset: { template: unescape(link[2]) } };
+  new Function('document', 'data', code)({ getElementById: () => el }, { id: 1, filename: 'images/aaaa000000000001.png' });
+  check(el.href);
+});
+
 test('main page links tags and artists to the profile pages', async () => {
   const env = makeEnv();
   const { text } = await html(env, '/');
